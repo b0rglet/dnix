@@ -108,7 +108,9 @@ publishes the release when the lock reaches the default branch. Nothing is
 ever committed by CI.
 
 **Users** of the package get the prebuilt library, checked against the lock.
-Anyone can rebuild one platform and compare:
+An app can download it from its own mirror instead; see
+[Mirrors](doc/configuration.md#mirrors). Anyone can rebuild one platform
+and compare:
 
 ```
 dart tool/verify_release.dart linux

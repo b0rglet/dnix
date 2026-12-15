@@ -1,5 +1,11 @@
 ## Unreleased
 
+* The `mirror` user define names where an app downloads a package's
+  prebuilt libraries instead of its release: a URL template with
+  `{release}`, `{tag}`, `{target}`, `{file}` and `{asset}`, over http, https
+  or `file:`. Downloads are verified against the lock as before, and a
+  failed one fails the build; nothing falls back to another source.
+
 * Native Windows source and development builds invoke Nix through WSL2.
   The hook translates paths, builds the requested non-Apple target, copies
   the library back, and retains source mode's pinned hash verification.

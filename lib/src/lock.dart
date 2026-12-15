@@ -114,6 +114,70 @@ class DnixLock {
     '/releases/download/$tag/${assetName(target, fileName)}',
   );
 
+  /// Where a library of this release is downloaded from when the app names
+  /// a mirror: the `mirror` user define, a URL [template] in which
+  /// `{release}`, `{tag}`, `{target}`, `{file}` and `{asset}` stand for
+  /// [release], [tag], the target triple, the library file name and the
+  /// flat release asset name. The template must name the release and the
+  /// file, so every library of every release has a URL of its own. The
+  /// download is verified against this lock like any other.
+  Uri mirrorUrl(Object? template, String target, String fileName) {
+    const define = 'The "mirror" user define';
+    const example = 'like https://mirror.example/pkg/{tag}/{asset}';
+    if (template is! String || template.isEmpty) {
+      throw DnixException('$define must be a URL template string, $example.');
+    }
+    final placeholder = RegExp(r'\{([^{}]*)\}');
+    final names = {for (final m in placeholder.allMatches(template)) m[1]!};
+    final unknown = names.difference(_mirrorPlaceholders);
+    if (unknown.isNotEmpty) {
+      throw DnixException(
+        '$define has unknown placeholder {${unknown.first}}. Known: '
+        '${_mirrorPlaceholders.map((name) => '{$name}').join(', ')}.',
+      );
+    }
+    final namesRelease = names.contains('release') || names.contains('tag');
+    final namesFile =
+        names.contains('asset') ||
+        (names.contains('target') && names.contains('file'));
+    if (!namesRelease || !namesFile) {
+      throw DnixException(
+        '$define must name the release ({tag} or {release}) and the file '
+        '({asset}, or {target} and {file}), $example.',
+      );
+    }
+    final expanded = template.replaceAllMapped(
+      placeholder,
+      (match) => switch (match[1]) {
+        'release' => release,
+        'tag' => tag,
+        'target' => target,
+        'file' => fileName,
+        _ => assetName(target, fileName),
+      },
+    );
+    final url = Uri.tryParse(expanded);
+    final fileUrl = url != null && url.scheme == 'file';
+    if (url == null ||
+        !url.isAbsolute ||
+        !(fileUrl || url.scheme == 'https' || url.scheme == 'http') ||
+        (!fileUrl && url.host.isEmpty)) {
+      throw DnixException(
+        '$define must be an http, https or file URL, $example; '
+        'it gave "$expanded".',
+      );
+    }
+    return url;
+  }
+
+  static const _mirrorPlaceholders = {
+    'release',
+    'tag',
+    'target',
+    'file',
+    'asset',
+  };
+
   /// The file contents, with the files in a stable order.
   String encode() {
     final keys = files.keys.toList()..sort();
@@ -205,8 +269,16 @@ bool _isLoopback(String host) =>
 const _stall = Duration(seconds: 60);
 
 /// Downloads [url] and returns its bytes, following redirects. A status
-/// other than 200 is an [HttpStatusException].
+/// other than 200 is an [HttpStatusException]. A `file:` URL, from a mirror
+/// in a local directory, is read directly; a missing file counts as 404.
 Future<Uint8List> download(Uri url) async {
+  if (url.scheme == 'file') {
+    try {
+      return await File.fromUri(url).readAsBytes();
+    } on PathNotFoundException {
+      throw HttpStatusException(HttpStatus.notFound, url);
+    }
+  }
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 30);
   // Loopback never goes through a proxy; everything else follows the
   // environment, which hooks receive.
@@ -232,12 +304,17 @@ Future<Uint8List> download(Uri url) async {
 /// Returns the cached copy of a verified library, downloading it when the
 /// cache has no copy with the pinned hash. The cache is keyed by hash, so a
 /// new release never reuses an old file.
+///
+/// [mirror] says [url] comes from the app's `mirror` user define rather
+/// than the package's release. Either way a failed download fails the
+/// build; nothing falls back to another source.
 Future<File> fetchPrebuilt({
   required Uri url,
   required String fileName,
   required String expectedHash,
   required Uri cacheDirectory,
   required String packageName,
+  bool mirror = false,
 }) async {
   // A prefix of the hash keeps the path short for Windows; the content is
   // verified in full on every use.
@@ -257,6 +334,15 @@ Future<File> fetchPrebuilt({
   try {
     bytes = await download(url);
   } on HttpStatusException catch (error) {
+    if (error.statusCode == HttpStatus.notFound && mirror) {
+      throw DnixException(
+        '$url does not exist.\n'
+        'The mirror that the "mirror" user define for $packageName names has '
+        "no copy of this library. Copy it there from the package's release, "
+        'or remove the user define to download from the release itself. '
+        '$locally',
+      );
+    }
     if (error.statusCode == HttpStatus.notFound) {
       throw DnixException(
         '$url does not exist.\n'
@@ -270,6 +356,9 @@ Future<File> fetchPrebuilt({
       'Downloading failed: ${error.message}. Retry later. $locally',
     );
   } on IOException catch (error) {
+    if (url.scheme == 'file') {
+      throw DnixException('Reading $url failed: $error. $locally');
+    }
     throw DnixException.infrastructure(
       'Downloading $url failed: $error. Check the network and retry. $locally',
     );

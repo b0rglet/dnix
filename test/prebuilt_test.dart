@@ -95,6 +95,112 @@ void main() {
     );
   });
 
+  group('a mirror', () {
+    final lock = DnixLock(release: 'abc', date: '2026-12-15', files: {});
+    const target = 'x86_64-unknown-linux-gnu';
+
+    String mirrored(Object? template) =>
+        lock.mirrorUrl(template, target, 'libx.so').toString();
+
+    test('expands every placeholder', () {
+      expect(
+        mirrored('https://mirror.example/pkg/{tag}/{asset}'),
+        'https://mirror.example/pkg/native-abc/$target-libx.so',
+      );
+      expect(
+        mirrored('http://10.0.0.1:8080/{release}/{target}/{file}'),
+        'http://10.0.0.1:8080/abc/$target/libx.so',
+      );
+      expect(
+        mirrored('file:///srv/prebuilts/pkg/{tag}/{asset}'),
+        'file:///srv/prebuilts/pkg/native-abc/$target-libx.so',
+      );
+    });
+
+    test('must be a template that names one file of one release', () {
+      for (final (template, saying) in [
+        (42, 'must be a URL template string'),
+        ('', 'must be a URL template string'),
+        ('https://m.example/{version}/{asset}', 'unknown placeholder'),
+        ('https://m.example/{}/{tag}/{asset}', 'unknown placeholder {}'),
+        ('https://m.example/{asset}', 'must name the release'),
+        ('https://m.example/{tag}/{target}', 'must name the release'),
+        ('https://m.example/{tag}/{file}', 'must name the release'),
+        ('mirror/{tag}/{asset}', 'must be an http, https or file URL'),
+        ('ftp://m.example/{tag}/{asset}', 'must be an http, https or file'),
+        ('https:///{tag}/{asset}', 'must be an http, https or file URL'),
+      ]) {
+        expect(
+          () => mirrored(template),
+          throwsA(
+            isA<DnixException>().having(
+              (e) => e.message,
+              'message',
+              contains(saying),
+            ),
+          ),
+          reason: '$template',
+        );
+      }
+    });
+
+    test('in a local directory is read and verified', () async {
+      final directory = await Directory.systemTemp.createTemp('dnix-mirror-');
+      addTearDown(() => directory.delete(recursive: true));
+      final source = File('${directory.path}/native-abc/$target-libx.so')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(library);
+      final url = lock.mirrorUrl(
+        '${directory.uri}{tag}/{asset}',
+        target,
+        'libx.so',
+      );
+      Future<File> fetchMirrored() => fetchPrebuilt(
+        url: url,
+        fileName: 'libx.so',
+        expectedHash: hash,
+        cacheDirectory: cache.uri,
+        packageName: 'x',
+        mirror: true,
+      );
+      expect((await fetchMirrored()).readAsBytesSync(), library);
+
+      source.writeAsBytesSync([...library, 0]);
+      cache.deleteSync(recursive: true);
+      cache.createSync();
+      await expectLater(
+        fetchMirrored(),
+        fails(infrastructure: false, saying: 'Hash mismatch'),
+      );
+
+      source.deleteSync();
+      await expectLater(
+        fetchMirrored(),
+        fails(infrastructure: false, saying: 'has no copy of this library'),
+      );
+    });
+
+    test('that lacks the file fails and names the user define', () async {
+      handler = (request) {
+        request.response
+          ..statusCode = HttpStatus.notFound
+          ..close();
+      };
+      await expectLater(
+        fetchPrebuilt(
+          url: url('native-abc/libx.so'),
+          fileName: 'libx.so',
+          expectedHash: hash,
+          cacheDirectory: cache.uri,
+          packageName: 'x',
+          mirror: true,
+        ),
+        fails(infrastructure: false, saying: '"mirror" user define for x'),
+      );
+      expect(requests, 1);
+    });
+  });
+
   test('server and network failures are infrastructure', () async {
     handler = (request) {
       request.response

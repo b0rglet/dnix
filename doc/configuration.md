@@ -207,6 +207,39 @@ is below the floors, since those could not match the release. Flutter asks
 for iOS 13 and macOS 13 whatever the application's own deployment target,
 so floors above those make every Apple build fail.
 
+### Mirrors
+
+In `prebuilt` mode the hook downloads from the package's GitHub release:
+`<repository>/releases/download/native-<release>/<target>-<file>`. An app
+can name a mirror for a package instead, with the `mirror` user define, a
+URL template:
+
+```yaml
+hooks:
+  user_defines:
+    frostdart:
+      mirror: https://mirror.example/frostdart/{tag}/{asset}
+```
+
+| Placeholder | Stands for |
+|---|---|
+| `{release}` | The release from `dnix.lock`, like `3f9a1c2b7d4e` |
+| `{tag}` | `native-` and the release |
+| `{target}` | The target triple, like `aarch64-linux-android` |
+| `{file}` | The library file name, like `libhrf_api.so` |
+| `{asset}` | `<target>-<file>`, the release's own asset name |
+
+The template must name the release (`{tag}` or `{release}`) and the file
+(`{asset}`, or `{target}` and `{file}`), so each library of each release has
+its own URL. `http`, `https`, and `file` URLs work; a `file` template such
+as `file:///srv/prebuilts/frostdart/{tag}/{asset}` builds from a local
+copy with no network.
+
+A mirror only changes where the bytes come from. They are checked against
+the same `dnix.lock`, so a mirror cannot change what the app ships, and a
+missing or wrong file fails the build. Nothing falls back to the release or
+to building from source.
+
 ### Windows source builds
 
 Install WSL2 with a Linux distribution and install Nix inside it. Flutter
