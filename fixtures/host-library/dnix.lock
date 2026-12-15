@@ -1,0 +1,10 @@
+{
+  "release": "1b339438ccf9",
+  "date": "2026-12-15",
+  "files": {
+    "aarch64-apple-darwin/libdnix_host_library_fixture.dylib": "2bbb715f9c0c69c8470e95c100209a2b2e114e29d2cd1804f65ebdaa1a830a69",
+    "aarch64-linux-android/libdnix_host_library_fixture.so": "41ab880fecaae57de20e4e0796b41125dbac72646ff18f9eb114b8f5baa2940b",
+    "x86_64-pc-windows-msvc/dnix_host_library_fixture.dll": "924f6cf3d7ffec22c21b73cda89ba05b379dc3bd3b62a5723525b4171d20da79",
+    "x86_64-unknown-linux-gnu/libdnix_host_library_fixture.so": "6bb8caddeaf25e123bd8acc915dba5f16386ef8e1c8e6c873d65494e2de6cc8f"
+  }
+}

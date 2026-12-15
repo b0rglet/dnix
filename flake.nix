@@ -18,17 +18,26 @@
   outputs = { self, nixpkgs, rust-overlay, zig-overlay }:
     let
       dnixLib = import ./nix/lib.nix { inherit nixpkgs rust-overlay zig-overlay; };
-      # The fixture crate exercises the Rust driver in this repository's own
-      # CI; its outputs are exposed under a `fixture-` prefix.
+      # The fixture crates exercise the Rust driver in this repository's own
+      # CI. The main one is exposed under a `fixture-` prefix; the one whose
+      # build script links a library from rust.hostLibraries under
+      # `host-library-`.
       fixture = dnixLib.package {
         src = ./fixtures/rust;
         config = ./fixtures/rust/dnix.json;
       };
-      prefixed = outputs: nixpkgs.lib.mapAttrs (_system: attrs:
-        nixpkgs.lib.mapAttrs' (name: value: nixpkgs.lib.nameValuePair "fixture-${name}" value) attrs) outputs;
+      hostLibraryFixture = dnixLib.package {
+        src = ./fixtures/host-library;
+        config = ./fixtures/host-library/dnix.json;
+      };
+      prefixed = prefix: outputs: nixpkgs.lib.mapAttrs (_system: attrs:
+        nixpkgs.lib.mapAttrs' (name: value: nixpkgs.lib.nameValuePair "${prefix}${name}" value) attrs) outputs;
+      both = attr: nixpkgs.lib.recursiveUpdate
+        (prefixed "fixture-" fixture.${attr})
+        (prefixed "host-library-" hostLibraryFixture.${attr});
     in {
       lib = dnixLib;
-      packages = prefixed fixture.packages;
-      devShells = prefixed fixture.devShells;
+      packages = both "packages";
+      devShells = both "devShells";
     };
 }

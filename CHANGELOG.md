@@ -6,7 +6,8 @@
   host, such as `libgit2-sys` under a build script that records git
   information. The override applies only to that host, never to a target,
   and its store paths do not reach the bytes. Packages that do not list any
-  build exactly as before.
+  build exactly as before. A second CI fixture builds a library whose build
+  script calls zlib this way.
 * The `mirror` user define names where an app downloads a package's
   prebuilt libraries instead of its release: a URL template with
   `{release}`, `{tag}`, `{target}`, `{file}` and `{asset}`, over http, https

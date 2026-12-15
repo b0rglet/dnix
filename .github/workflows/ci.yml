@@ -89,3 +89,15 @@ jobs:
       package-dir: fixtures/rust
       flake-dir: .
       attr-prefix: fixture-
+
+  # A build script linking zlib from rust.hostLibraries. Every host builds
+  # it with a different zlib store path, so a path reaching the bytes would
+  # fail the comparison.
+  host-library-fixture:
+    name: Host library fixture
+    uses: ./.github/workflows/native.yml
+    with:
+      package-dir: fixtures/host-library
+      flake-dir: .
+      attr-prefix: host-library-
+      artifact-suffix: -host-library

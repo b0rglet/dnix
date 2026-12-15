@@ -1,0 +1,19 @@
+[package]
+name = "dnix_host_library_fixture"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+# Build-time only: the build script calls zlib through libz-sys, whose C
+# dnix cannot compile for its fixed host. dnix.json's rust.hostLibraries
+# links the build machine's zlib from nixpkgs instead.
+[build-dependencies]
+libz-sys = "1"
+
+[profile.release]
+debug = false
+strip = "debuginfo"
+incremental = false
