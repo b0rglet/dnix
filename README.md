@@ -14,7 +14,10 @@ A package that ships a Rust library adds dnix and gets:
 
 ## Setup
 
-1. Depend on dnix in `pubspec.yaml` (from git until it is on pub.dev):
+1. Depend on dnix in `pubspec.yaml`. A package published to pub.dev must
+   take dnix from pub.dev, since pub refuses git dependencies (see
+   [doc/workflow.md](doc/workflow.md#before-publishing-to-pubdev)); until
+   dnix is there, use git:
 
    ```yaml
    dependencies:

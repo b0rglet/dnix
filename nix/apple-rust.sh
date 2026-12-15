@@ -25,6 +25,7 @@ if [ -z "${DNIX_ISOLATED:-}" ]; then
     DNIX_SETTINGS="$DNIX_SETTINGS" DNIX_RUST="$DNIX_RUST"
     DNIX_SRC="$DNIX_SRC" DNIX_VENDOR="$DNIX_VENDOR" DNIX_CC_WRAPPER="$DNIX_CC_WRAPPER"
   )
+  if [ -n "${DNIX_HOST_LIBRARIES:-}" ]; then keep+=(DNIX_HOST_LIBRARIES="$DNIX_HOST_LIBRARIES"); fi
   if [ -n "${DEVELOPER_DIR:-}" ]; then keep+=(DEVELOPER_DIR="$DEVELOPER_DIR"); fi
   if [ -n "${DNIX_ANY_XCODE:-}" ]; then keep+=(DNIX_ANY_XCODE="$DNIX_ANY_XCODE"); fi
   exec env -i DNIX_ISOLATED=1 "${keep[@]}" bash "${BASH_SOURCE[0]}" "$@"
@@ -117,6 +118,11 @@ chmod -R u+w "$work/src"
 export CARGO_HOME=$work/cargo-home
 mkdir -p "$CARGO_HOME"
 sed "s|cargo-vendor-dir|$work/vendor|" "$work/vendor/.cargo/config.toml" > "$CARGO_HOME/config.toml"
+# Build-time libraries from rust.hostLibraries, as for the pure targets; the
+# shell sets this only when the package lists any.
+if [ -n "${DNIX_HOST_LIBRARIES:-}" ]; then
+  "$DNIX_HOST_LIBRARIES" "$CARGO_HOME/config.toml"
+fi
 
 export SOURCE_DATE_EPOCH=0
 export MACOSX_DEPLOYMENT_TARGET="$(jq -r .floors.macos "$settings").0"

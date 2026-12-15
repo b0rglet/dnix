@@ -16,6 +16,7 @@ The facts about the package that both the hook and the Nix build read.
 | `rust.cflags` | Extra C and C++ flags per target, `{"<target>": ["-D…"]}`, appended to what dnix sets. For a `-sys` crate that needs a define on one platform. Every key must be a listed target, so flags do not go stale unnoticed when a target changes. |
 | `rust.env` | Extra environment variables for the build, `{"NAME": "value"}`, set for every target. For example `CXXSTDLIB_aarch64_linux_android: "static:-bundle=c++"` links the NDK's C++ runtime statically instead of shipping `libc++_shared.so`. Not for `CFLAGS`, `CXXFLAGS`, or `RUSTFLAGS`, which dnix composes itself. |
 | `rust.tools` | Extra tools build scripts run, as nixpkgs package names, like `["protobuf"]` for a crate that runs `protoc`. They are on `PATH` in the sandbox and in the Apple shell; `perl` and `make` are always there. Their output must not depend on the host, which holds for code generators. |
+| `rust.hostLibraries` | Native libraries for build scripts and proc macros, `{"<links>": "<nixpkgs package>"}`, like `{"git2": "libgit2", "z": "zlib"}` for a build script that uses `git2`. The key is the `links` name of the `-sys` crate and the library linked; see [Build-time native libraries](#build-time-native-libraries). |
 | `rust.outputHashes` | Normally empty: git dependencies are fetched at the revision `Cargo.lock` records. Only a lock that names a git source without a full revision needs hashes here, as nixpkgs' `importCargoLock` takes them: `{"<crate>-<version>": "sha256-…"}`. |
 | `targets` | The target triples the package ships. See the list below. |
 | `toolchains.rust` | The Rust version to build with, a stable release like `"1.99.1"`. Required. |
@@ -121,6 +122,38 @@ since clang rejects `-gnullvm`; a package that sets that variable itself
 keeps the `--target` in it.
 Build scripts see only the tools of the Nix build, or on a Mac Xcode's
 tools plus the flake's shell, never Homebrew or `~/.cargo/bin`.
+
+### Build-time native libraries
+
+Cargo builds build scripts and proc macros, and their dependencies, for
+the host. dnix tells Cargo that host is `x86_64-unknown-linux-musl`
+whatever machine builds, so their crate hashes, and through them the
+library's symbols, do not depend on the build machine. A `-sys` crate that
+only build-time code depends on, such as `libgit2-sys` under a build
+script that records git information, then compiles its C for that triple
+and fails. List it in `rust.hostLibraries` instead: dnix overrides its
+`links` for that host, so Cargo skips its build script and links the
+build machine's copy of the library from the pinned nixpkgs, with
+`DEP_<LINKS>_INCLUDE` pointing at its headers.
+
+```json
+"rust": {
+  "workspace": "rust",
+  "crate": "example-ffi",
+  "hostLibraries": { "git2": "libgit2", "z": "zlib" }
+}
+```
+
+The override reaches only what runs during the build: the fixed host is
+never a target, so a crate the library itself links still compiles its C
+with the target's toolchain. Cargo does not hash an override's contents
+into crate metadata, so the libraries' store paths, which differ from one
+build machine to the next, never reach the bytes; CI's fixture builds
+with a different zlib path on every host to keep that true. Which `links`
+names are listed does change the crate graph, so the list is part of the
+bytes like every other field. A build script must not produce different
+code depending on the library's version; the cross-host comparison catches
+one that does.
 
 ## dnix.lock
 

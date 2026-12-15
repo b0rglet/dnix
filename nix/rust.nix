@@ -110,6 +110,52 @@ let
     ${withStableQsort} exec "$@"
   '';
 
+  # Native libraries for build scripts and proc macros, from dnix.json's
+  # rust.hostLibraries: {"<links>": "<nixpkgs package>"}. Cargo runs those
+  # for the host it is told about, the fixed host above, so a -sys crate
+  # that only build-time code depends on compiles its C for that triple and
+  # fails. Overriding its `links` for the fixed host links this machine's
+  # copy from the pinned nixpkgs instead, the way a system library would be.
+  #
+  # Only host units see the override: the fixed host is never a target, so
+  # the shipped library's own C still comes from the target's toolchain.
+  # Cargo does not hash an override's contents into crate metadata, so the
+  # store paths, which differ between build machines, never reach the
+  # library. Which `links` are overridden does change the crate graph, and
+  # so the bytes; that set comes from dnix.json and is the same everywhere.
+  hostLibraries = rust.hostLibraries;
+  # Appends the overrides to the cargo configuration named by its argument,
+  # after checking that each package has the library. Only called when the
+  # package lists any, so other packages' builds are unchanged.
+  hostLibrarySetup =
+    assert lib.assertMsg (!(lib.elem fixedHost settings.targets))
+      "dnix: the fixed host ${fixedHost} can never be a target, or rust.hostLibraries would reach the shipped library";
+    pkgs.writeShellScript "${name}-host-libraries" ''
+      set -euo pipefail
+      config=''${1:?usage: host-libraries <cargo-config>}
+      ${lib.concatStrings (lib.mapAttrsToList (links: attr:
+        assert lib.assertMsg (pkgs ? ${attr})
+          "dnix.json: rust.hostLibraries.${links} names \"${attr}\", which the pinned nixpkgs does not have";
+        let
+          libDir = "${lib.getLib pkgs.${attr}}/lib";
+          includeDir = "${lib.getDev pkgs.${attr}}/include";
+        in ''
+          found=
+          for file in ${libDir}/lib${links}.*; do [ -e "$file" ] && found=1; done
+          if [ -z "$found" ]; then
+            echo "dnix.json: rust.hostLibraries.${links} names ${attr}, but ${libDir} has no lib${links}" >&2
+            exit 1
+          fi
+          cat >> "$config" <<'EOF'
+
+          [target.${fixedHost}.${links}]
+          rustc-link-lib = ["${links}"]
+          rustc-link-search = ["native=${libDir}"]
+          include = "${includeDir}"
+          EOF
+        '') hostLibraries)}
+    '';
+
   # The machines dnix builds on. A platform condition in a vendored manifest
   # that differs between them is widened for build-time dependencies.
   buildHosts = [ "x86_64-unknown-linux-gnu" "aarch64-unknown-linux-gnu" "x86_64-apple-darwin" "aarch64-apple-darwin" ];
@@ -129,6 +175,8 @@ let
   # with a placeholder for the vendor directory.
   cargoConfig = ''
     sed "s|cargo-vendor-dir|$vendor|" "$vendor/.cargo/config.toml" > "$CARGO_HOME/config.toml"
+  '' + lib.optionalString (hostLibraries != { }) ''
+    ${hostLibrarySetup} "$CARGO_HOME/config.toml"
   '';
 
   mkTarget = target:
@@ -273,7 +321,7 @@ in
     };
   } // lib.optionalAttrs isDarwin {
     # No C compiler from nixpkgs: Apple targets must link with Xcode's.
-    apple = pkgs.mkShellNoCC {
+    apple = pkgs.mkShellNoCC ({
       packages = [ rustToolchain pkgs.jq appleBuild ] ++ userTools;
       # The same fixed host as the pure derivations, so crate metadata does
       # not depend on the Mac that builds.
@@ -283,6 +331,8 @@ in
       DNIX_SRC = workspaceSrc;
       DNIX_VENDOR = vendor;
       DNIX_CC_WRAPPER = ./cc-wrapper.sh;
-    };
+    } // lib.optionalAttrs (hostLibraries != { }) {
+      DNIX_HOST_LIBRARIES = hostLibrarySetup;
+    });
   };
 }

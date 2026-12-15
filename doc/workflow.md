@@ -117,6 +117,17 @@ package, so `dnix.json`, `dnix.lock`, `flake.nix`, `flake.lock`, and the
 whole Rust workspace with its `Cargo.lock` must be in the archive. Do not
 `.pubignore` the native source.
 
+pub leaves out every file and directory whose name starts with a dot, so
+the pub copy has no `.cargo/config.toml` even when the checkout does. A
+build must not depend on one: a library that build scripts link belongs in
+`rust.hostLibraries`, not in a `.cargo` link override.
+
+pub refuses packages with git dependencies, so a published package depends
+on dnix from pub.dev. Keep `flake.lock` and the workflow's `uses:` at the
+dnix commit that version was published from. The libraries themselves are
+never in the pub archive: the hook downloads them from the release, or from
+the app's mirror, and checks them against the lock.
+
 ## Checking a release yourself
 
 ```

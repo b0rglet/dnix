@@ -39,6 +39,7 @@ class DnixConfig {
     'cflags',
     'env',
     'tools',
+    'hostLibraries',
   };
   static const _knownFloors = {'macos', 'ios', 'android', 'glibc'};
 

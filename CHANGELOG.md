@@ -1,5 +1,12 @@
 ## Unreleased
 
+* `rust.hostLibraries` in `dnix.json` links a native library from the pinned
+  nixpkgs into build scripts and proc macros, for a `-sys` crate that only
+  build-time code uses and whose C cannot be compiled for dnix's fixed
+  host, such as `libgit2-sys` under a build script that records git
+  information. The override applies only to that host, never to a target,
+  and its store paths do not reach the bytes. Packages that do not list any
+  build exactly as before.
 * The `mirror` user define names where an app downloads a package's
   prebuilt libraries instead of its release: a URL template with
   `{release}`, `{tag}`, `{target}`, `{file}` and `{asset}`, over http, https
