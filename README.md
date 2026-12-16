@@ -105,9 +105,9 @@ the source now builds to, and names the release that will hold them.
 build locally without checking hashes. The hook sees the file from its next
 run on, so touch `dnix.json` once after creating it.
 
-**CI** builds on every push, fails if any host or the lock disagrees, and
-publishes the release when the lock reaches the default branch. Nothing is
-ever committed by CI.
+**[CI](doc/workflow.md#how-ci-verifies-native-builds)** reuses toolchain
+downloads and builds each target twice. Every required host must agree
+with the committed lock before CI can publish from the default branch.
 
 **Users** of the package get the prebuilt library, checked against the lock.
 An app can download it from its own mirror instead; see

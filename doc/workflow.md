@@ -2,9 +2,9 @@
 
 ## The one rule
 
-`dnix.lock` is a source file. It says what the native code builds to. CI
-checks that it is true on every push, and publishes from it. No release is
-ever cut first and recorded afterwards, and CI never commits.
+`dnix.lock` is a source file. Commit the expected hashes with the native
+code. CI checks the hashes before publishing a release and never commits
+changes to the lock.
 
 ## Changing native code
 
@@ -19,15 +19,22 @@ ever cut first and recorded afterwards, and CI never commits.
    not run while a host is missing.
 3. Commit the lock with the change and open the pull request.
 
-## What CI does on every push
+## How CI verifies native builds
 
-The reusable workflow builds the library on four hosts: Linux x86_64, Linux
-aarch64, macOS with the pinned Xcode, and Linux inside WSL2 on Windows. Each
-host rebuilds every sandboxed target a second time from scratch and Nix
-compares the two. The Apple targets, which have no sandbox, are built twice
-on the macOS host and compared. Then one job compares every host's hashes
-with every other host's, and with the committed `dnix.lock`. Any difference
-fails the run.
+The reusable workflow builds the library on Linux x86_64, Linux aarch64,
+macOS with the pinned Xcode, and Linux inside WSL2 on Windows. Each
+host builds each sandboxed target twice and Nix compares the outputs.
+The macOS host also builds each Apple target in two fresh workspaces and
+compares the hashes. Each host uploads checksums. The check
+job requires every expected target on each host before comparing the hashes
+with the committed `dnix.lock`. Missing or conflicting results fail the run
+without suggesting a partial lock.
+
+The workflow uses the repository's GitHub Actions cache for Rust, Cargo,
+Rust standard library and Zig downloads. Nix computes the store path from
+the contents of each restored archive. A cache miss falls back to the normal
+Nix downloads. The cache excludes SDKs, build outputs and release assets.
+No extra account or cache credentials are needed.
 
 What that proves: Linux and Windows libraries are identical across three
 Nix systems (the WSL2 host runs the same x86_64 Linux derivations as the
@@ -40,13 +47,13 @@ imports against Windows' own DLLs; nothing loads the arm64 ones, which an
 x64 host cannot.
 
 On a push to the default branch, if the lock names a release that does not
-exist yet, a final job uploads the dynamic libraries from the artifacts the
-hosts just agreed on, after checking each against its host's checksums, and
-creates the GitHub release and tag `native-<release>` on that commit. The
-tag's tree contains the lock that describes it. A manual `workflow_dispatch`
-run never publishes; re-run the push's run instead.
+exist yet, a final job creates the GitHub release and tag `native-<release>`
+on that commit. Only macOS builds every target, so it supplies the release
+files. The job hashes each file again and checks it against the agreed lock
+before publishing. Pull requests and manual runs upload checksums only.
+To retry a release, rerun the push workflow on the default branch.
 
-Calling it from a package:
+## Calling the workflow from a package
 
 ```yaml
 on:
@@ -82,8 +89,28 @@ installed, so it goes with `toolchains.xcode`), `package-dir` (where
 hook always uses the package dir, so keep the flake there unless only CI
 builds), `attr-prefix` (for flakes that expose a package under a prefix),
 `artifact-suffix` (give every call a distinct one when a run calls the
-workflow more than once), `dart-sdk`. Do not upload other artifacts named
-`sums-*` from the same run.
+workflow more than once), `dart-sdk`. Reserve the artifact names `sums-*`
+and `libraries<artifact-suffix>` for the workflow.
+
+When several packages share a flake, set `flake-dir` and pass `packages`
+as a JSON array. Give each package its repository-relative directory and
+a unique flake attribute prefix. For example, dnix uses these inputs
+to build both fixtures in one Nix installation per host.
+
+```yaml
+with:
+  flake-dir: .
+  packages: |
+    [
+      {"dir":"fixtures/rust", "prefix":"fixture-"},
+      {"dir":"fixtures/host-library", "prefix":"host-library-"}
+    ]
+```
+
+In dnix itself, `test-wsl: true` also runs the Windows Dart tests on that
+same WSL2 host. CI tests both supported ends of the `code_assets` range
+before starting native work. Changes confined to `README.md`, `CHANGELOG.md`
+and `doc/` run the Dart checks alone. A manual run exercises all hosts.
 
 Old releases stay. A published pub version keeps downloading the release its
 lock names, so never delete a `native-*` release.
