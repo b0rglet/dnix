@@ -65,10 +65,12 @@ jobs:
       macos-runner: xcode-27   # the default
 ```
 
-Pin `<commit>` to the same dnix commit as `pubspec.yaml` and `flake.lock`:
-the check job runs dnix's lock tools from that commit, and the workflow runs
-with your repository's write token, so a moving `@main` would hand that
-token to whoever can push to dnix.
+Use the full SHA of the commit that supplied your dnix release for
+`<commit>`. For a release published from a merged pull request, follow
+the merge event on GitHub to the commit on `main`. Check that its SHA
+matches `nodes.dnix.locked.rev` in `flake.lock`. The check job runs
+dnix's lock tools from that revision. Pinning the SHA also limits which
+workflow code can run with your repository's write token.
 
 Never cancel runs on the default branch: a release is created as a draft
 and published last, and a cancelled publish would leave a draft behind that
@@ -152,9 +154,10 @@ the macOS job fails until `toolchains.xcode` is bumped the same way.
 The consumer's `flake.lock` has one direct input, `dnix`; nixpkgs and the
 overlays are nested under it, so they are addressed as `dnix/<input>`:
 
-- **dnix**: `nix flake update dnix`, which also re-locks the nested inputs
-  to what dnix's own `flake.lock` pins. Set the same commit as `ref:` in
-  `pubspec.yaml` and in the workflow's `uses:`.
+- **dnix**: Update the hosted dependency in `pubspec.yaml` and run
+  `dart pub get`. Set the release commit SHA in both `inputs.dnix.url` in
+  `flake.nix` and the workflow's `uses:`. Run `nix flake lock` to record
+  that revision and its nested inputs in `flake.lock`.
 - **Rust**: change `toolchains.rust`. The version must exist in the
   rust-overlay revision `flake.lock` pins; `nix flake update
   dnix/rust-overlay` brings newer ones. The Nix build ignores

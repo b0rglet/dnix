@@ -14,20 +14,14 @@ A package that ships a Rust library adds dnix and gets:
 
 ## Setup
 
-1. Depend on dnix in `pubspec.yaml`. A package published to pub.dev must
-   take dnix from pub.dev, since pub refuses git dependencies (see
-   [doc/workflow.md](doc/workflow.md#before-publishing-to-pubdev)); until
-   dnix is there, use git:
+1. Add dnix to your package's `pubspec.yaml`.
 
    ```yaml
    dependencies:
-     dnix:
-       git:
-         url: https://github.com/cypherstack/dnix.git
-         ref: <commit>
+     dnix: ^0.1.0
    ```
 
-2. `hook/build.dart`:
+2. Delegate the build hook in `hook/build.dart` to dnix.
 
    ```dart
    import 'package:dnix/dnix.dart';
@@ -35,7 +29,7 @@ A package that ships a Rust library adds dnix and gets:
    void main(List<String> args) => buildNativeLibrary(args);
    ```
 
-3. `dnix.json` in the package root:
+3. Describe the library in `dnix.json` at the package root.
 
    ```json
    {
@@ -53,11 +47,13 @@ A package that ships a Rust library adds dnix and gets:
    the crate must build a `cdylib` with an explicit release profile (see
    [doc/configuration.md](doc/configuration.md)).
 
-4. `flake.nix`:
+4. Create `flake.nix`. Replace `<commit>` here and in step 5 with the full
+   Git SHA of the [dnix](https://github.com/cypherstack/dnix) commit used
+   to publish the version you selected.
 
    ```nix
    {
-     inputs.dnix.url = "github:cypherstack/dnix";
+     inputs.dnix.url = "github:cypherstack/dnix/<commit>";
      outputs = { self, dnix, ... }: dnix.lib.package {
        src = self;
        config = ./dnix.json;
@@ -69,8 +65,8 @@ A package that ships a Rust library adds dnix and gets:
    `flake.lock`. Nix only sees files git knows about, so `git add` new
    files before building.
 
-5. `.github/workflows/native.yml`, with `<commit>` the same commit as in
-   `pubspec.yaml` and `main` your default branch:
+5. Add `.github/workflows/native.yml` using the same SHA. Replace `main`
+   with your default branch if it has a different name.
 
    ```yaml
    on:
@@ -87,14 +83,17 @@ A package that ships a Rust library adds dnix and gets:
        uses: cypherstack/dnix/.github/workflows/native.yml@<commit>
    ```
 
-6. Two-line tools in `tool/`, run with plain `dart`:
-   `update_lock.dart` and `verify_release.dart` (see
-   [doc/tools.md](doc/tools.md)). Add `.dnix-build` to `.gitignore`.
+6. Add [the maintainer tools](doc/tools.md) to `tool/` and
+   `.dnix-build` to `.gitignore`. Run the tools with plain `dart` to
+   skip the package's build hook.
 
-7. The first lock: `dart pub get`, then `dart tool/update_lock.dart` on a
-   Mac with Nix and Xcode 27.0, and commit `dnix.lock`. Without a Mac, push:
-   the first CI run fails and prints the lock in its job summary; commit
-   that. The first build downloads a few gigabytes of toolchains.
+7. Run `dart pub get`, then `dart tool/update_lock.dart` on an Apple
+   Silicon Mac with Nix and Xcode 27.0. Commit `dnix.lock`. If you lack a
+   required build host, the first CI run prints the lock to commit in its
+   job summary. The first build downloads a few gigabytes of toolchains.
+
+   Before [publishing your package to pub.dev](doc/workflow.md#before-publishing-to-pubdev),
+   check that the release named in `dnix.lock` is available on GitHub.
 
 ## Day to day
 
