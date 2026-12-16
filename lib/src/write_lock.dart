@@ -6,8 +6,8 @@ import 'package:dnix/src/lock.dart';
 ///
 ///     write_lock <package-dir> <SHA256SUMS>...
 ///
-/// Only dynamic libraries are recorded. CI uses this to check that the
-/// committed lock still matches what the source builds to. Returns the
+/// Only dynamic libraries are recorded. The caller is responsible for
+/// checking that the hosts agree and cover every target. Returns the
 /// process exit code.
 int writeLock(List<String> args) {
   if (args.length < 2) {

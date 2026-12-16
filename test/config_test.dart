@@ -113,6 +113,13 @@ void main() {
       ).rustCrate,
       'x',
     );
+    expect(
+      write(
+        '{"rust": {"workspace": ".", "crate": "x", '
+        '"hostLibraries": {"git2": "libgit2", "z": "zlib"}}}',
+      ).rustCrate,
+      'x',
+    );
     expect(write('{"rust": {"workspace": "./src/x/"}}').rustWorkspace, 'src/x');
     expect(
       () => write('{"library": "a/b"}').library,

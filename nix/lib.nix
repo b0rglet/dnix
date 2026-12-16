@@ -39,14 +39,19 @@ let
     let
       user = builtins.fromJSON (builtins.readFile config);
       merged = lib.recursiveUpdate defaults user;
-      rust = { manifest = "Cargo.toml"; outputHashes = { }; cflags = { }; env = { }; tools = [ ]; } // (user.rust or { });
+      rust = { manifest = "Cargo.toml"; outputHashes = { }; cflags = { }; env = { }; tools = [ ]; hostLibraries = { }; } // (user.rust or { });
       rustExtrasOk = builtins.isAttrs rust.cflags
         && builtins.all (target: builtins.elem target user.targets) (builtins.attrNames rust.cflags)
         && builtins.all (flags: builtins.isList flags && builtins.all builtins.isString flags) (builtins.attrValues rust.cflags)
         && builtins.isAttrs rust.env
         && builtins.all builtins.isString (builtins.attrValues rust.env)
         && builtins.isList rust.tools
-        && builtins.all builtins.isString rust.tools;
+        && builtins.all builtins.isString rust.tools
+        # A `links` name becomes a TOML key and a library name; the value is
+        # one nixpkgs attribute.
+        && builtins.isAttrs rust.hostLibraries
+        && builtins.all (links: builtins.match "[A-Za-z0-9_-]+" links != null) (builtins.attrNames rust.hostLibraries)
+        && builtins.all (attr: builtins.isString attr && builtins.match "[A-Za-z_][A-Za-z0-9_'-]*" attr != null) (builtins.attrValues rust.hostLibraries);
       # Normalised the same way as the hook: no trailing slashes, no leading
       # ./, "." for the root; nothing absolute and nothing escaping the
       # package.
@@ -68,7 +73,7 @@ let
     assert lib.assertMsg workspaceOk
       "dnix.json: rust.workspace must be a directory inside the package, relative to its root, like src/native or \".\", not \"${given}\"";
     assert lib.assertMsg rustExtrasOk
-      "dnix.json: rust.cflags must map a listed target to a list of strings, rust.env a variable to a string, and rust.tools must list nixpkgs package names";
+      "dnix.json: rust.cflags must map a listed target to a list of strings, rust.env a variable to a string, rust.tools must list nixpkgs package names, and rust.hostLibraries must map a `links` name (letters, digits, _ and -) to a nixpkgs package name";
     assert lib.assertMsg (merged.toolchains ? rust)
       "dnix.json needs toolchains.rust, the Rust version to build with";
     merged // {

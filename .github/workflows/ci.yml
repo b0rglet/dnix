@@ -7,85 +7,66 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event_name }}
   # Never cancel a run on main: it may be publishing the fixture's release.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
-# The fixture's release is published from main like any consumer's.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   dart:
-    name: Dart package (code_assets ${{ matrix.code-assets }})
+    name: Dart package
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        code-assets: [lowest, latest]
-    permissions:
-      contents: read
+    outputs:
+      native: ${{ steps.scope.outputs.native }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      # Keep a check on every PR. A manual run or unknown base always
+      # exercises the native jobs. Compare a PR's synthetic merge to its base.
+      - name: Check whether native tests are needed
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -n "$BASE" ]] && git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null &&
+             git diff --quiet "$BASE" HEAD -- . ':(exclude)doc/**' ':(exclude)README.md' ':(exclude)CHANGELOG.md'; then
+            echo "Only documentation changed."
+            echo "native=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "native=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: dart-lang/setup-dart@6afc89df92d6eb3834022f73cd65adc8cdfcb92d # v1.8.1
         with:
           sdk: '3.13.0'
       - run: dart pub get
-      - name: Resolve the oldest supported code_assets
-        if: matrix.code-assets == 'lowest'
-        run: dart pub downgrade code_assets
       - run: dart format --output=none --set-exit-if-changed .
-      - run: dart analyze --fatal-infos
-      - run: dart test
-
-  windows-wsl:
-    name: Native Windows Dart to WSL2
-    runs-on: windows-2025
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dart-lang/setup-dart@6afc89df92d6eb3834022f73cd65adc8cdfcb92d # v1.8.1
-        with:
-          sdk: '3.13.0'
-      - uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
-        with:
-          distribution: Ubuntu-24.04
-          wsl-version: 2
-          set-as-default: 'true'
-          wsl-conf: |
-            [boot]
-            systemd=true
-          additional-packages: curl xz-utils git ca-certificates
-      - name: Install Nix inside WSL2
-        shell: wsl-bash {0}
+      - name: Test the latest supported code_assets
         run: |
-          # Keep this installer pin in sync with native.yml.
-          curl --proto '=https' --tlsv1.2 -sSf -L https://install.determinate.systems/nix/tag/v3.11.2 \
-            | sh -s -- install linux --no-confirm
-      - name: Resolve dependencies with native Windows Dart
-        shell: pwsh
-        run: dart pub get
-      # Run Dart in Windows, so the smoke tests must call wsl.exe themselves.
-      # The tiny store fixture needs no compiler or native-library rebuild.
-      - name: Test the native Windows to WSL process and filesystem boundary
-        shell: pwsh
-        env:
-          DNIX_TEST_NIX: '1'
-          DNIX_TEST_WSL_DISTRIBUTION: Ubuntu-24.04
-        run: dart test --reporter expanded
+          dart analyze --fatal-infos
+          dart test
+      - name: Test the oldest supported code_assets
+        run: |
+          dart pub downgrade code_assets
+          dart analyze --fatal-infos
+          dart test
 
-  # The fixture crate goes through the same reusable workflow consumers use.
   fixture:
-    name: Fixture
+    name: Fixtures
+    needs: dart
+    if: ${{ needs.dart.outputs.native == 'true' }}
+    permissions:
+      contents: write
     uses: ./.github/workflows/native.yml
     with:
-      package-dir: fixtures/rust
       flake-dir: .
-      attr-prefix: fixture-
+      packages: |
+        [
+          {"dir":"fixtures/rust", "prefix":"fixture-"},
+          {"dir":"fixtures/host-library", "prefix":"host-library-"}
+        ]
+      test-wsl: true

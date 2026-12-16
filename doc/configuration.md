@@ -16,6 +16,7 @@ The facts about the package that both the hook and the Nix build read.
 | `rust.cflags` | Extra C and C++ flags per target, `{"<target>": ["-D…"]}`, appended to what dnix sets. For a `-sys` crate that needs a define on one platform. Every key must be a listed target, so flags do not go stale unnoticed when a target changes. |
 | `rust.env` | Extra environment variables for the build, `{"NAME": "value"}`, set for every target. For example `CXXSTDLIB_aarch64_linux_android: "static:-bundle=c++"` links the NDK's C++ runtime statically instead of shipping `libc++_shared.so`. Not for `CFLAGS`, `CXXFLAGS`, or `RUSTFLAGS`, which dnix composes itself. |
 | `rust.tools` | Extra tools build scripts run, as nixpkgs package names, like `["protobuf"]` for a crate that runs `protoc`. They are on `PATH` in the sandbox and in the Apple shell; `perl` and `make` are always there. Their output must not depend on the host, which holds for code generators. |
+| `rust.hostLibraries` | Native libraries for build scripts and proc macros, `{"<links>": "<nixpkgs package>"}`, like `{"git2": "libgit2", "z": "zlib"}` for a build script that uses `git2`. The key is the `links` name of the `-sys` crate and the library linked; see [Build-time native libraries](#build-time-native-libraries). |
 | `rust.outputHashes` | Normally empty: git dependencies are fetched at the revision `Cargo.lock` records. Only a lock that names a git source without a full revision needs hashes here, as nixpkgs' `importCargoLock` takes them: `{"<crate>-<version>": "sha256-…"}`. |
 | `targets` | The target triples the package ships. See the list below. |
 | `toolchains.rust` | The Rust version to build with, a stable release like `"1.99.1"`. Required. |
@@ -122,6 +123,38 @@ keeps the `--target` in it.
 Build scripts see only the tools of the Nix build, or on a Mac Xcode's
 tools plus the flake's shell, never Homebrew or `~/.cargo/bin`.
 
+### Build-time native libraries
+
+Cargo builds build scripts and proc macros, and their dependencies, for
+the host. dnix tells Cargo that host is `x86_64-unknown-linux-musl`
+whatever machine builds, so their crate hashes, and through them the
+library's symbols, do not depend on the build machine. A `-sys` crate that
+only build-time code depends on, such as `libgit2-sys` under a build
+script that records git information, then compiles its C for that triple
+and fails. List it in `rust.hostLibraries` instead: dnix overrides its
+`links` for that host, so Cargo skips its build script and links the
+build machine's copy of the library from the pinned nixpkgs, with
+`DEP_<LINKS>_INCLUDE` pointing at its headers.
+
+```json
+"rust": {
+  "workspace": "rust",
+  "crate": "example-ffi",
+  "hostLibraries": { "git2": "libgit2", "z": "zlib" }
+}
+```
+
+The override reaches only what runs during the build: the fixed host is
+never a target, so a crate the library itself links still compiles its C
+with the target's toolchain. Cargo does not hash an override's contents
+into crate metadata, so the libraries' store paths, which differ from one
+build machine to the next, never reach the bytes; CI's fixture builds
+with a different zlib path on every host to keep that true. Which `links`
+names are listed does change the crate graph, so the list is part of the
+bytes like every other field. A build script must not produce different
+code depending on the library's version; the cross-host comparison catches
+one that does.
+
 ## dnix.lock
 
 What the native source currently builds to. Written by
@@ -206,6 +239,39 @@ The hook refuses static linking and refuses builds whose deployment target
 is below the floors, since those could not match the release. Flutter asks
 for iOS 13 and macOS 13 whatever the application's own deployment target,
 so floors above those make every Apple build fail.
+
+### Mirrors
+
+In `prebuilt` mode the hook downloads from the package's GitHub release:
+`<repository>/releases/download/native-<release>/<target>-<file>`. An app
+can name a mirror for a package instead, with the `mirror` user define, a
+URL template:
+
+```yaml
+hooks:
+  user_defines:
+    frostdart:
+      mirror: https://mirror.example/frostdart/{tag}/{asset}
+```
+
+| Placeholder | Stands for |
+|---|---|
+| `{release}` | The release from `dnix.lock`, like `3f9a1c2b7d4e` |
+| `{tag}` | `native-` and the release |
+| `{target}` | The target triple, like `aarch64-linux-android` |
+| `{file}` | The library file name, like `libhrf_api.so` |
+| `{asset}` | `<target>-<file>`, the release's own asset name |
+
+The template must name the release (`{tag}` or `{release}`) and the file
+(`{asset}`, or `{target}` and `{file}`), so each library of each release has
+its own URL. `http`, `https`, and `file` URLs work; a `file` template such
+as `file:///srv/prebuilts/frostdart/{tag}/{asset}` builds from a local
+copy with no network.
+
+A mirror only changes where the bytes come from. They are checked against
+the same `dnix.lock`, so a mirror cannot change what the app ships, and a
+missing or wrong file fails the build. Nothing falls back to the release or
+to building from source.
 
 ### Windows source builds
 

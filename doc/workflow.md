@@ -2,9 +2,9 @@
 
 ## The one rule
 
-`dnix.lock` is a source file. It says what the native code builds to. CI
-checks that it is true on every push, and publishes from it. No release is
-ever cut first and recorded afterwards, and CI never commits.
+`dnix.lock` is a source file. Commit the expected hashes with the native
+code. CI checks the hashes before publishing a release and never commits
+changes to the lock.
 
 ## Changing native code
 
@@ -19,15 +19,22 @@ ever cut first and recorded afterwards, and CI never commits.
    not run while a host is missing.
 3. Commit the lock with the change and open the pull request.
 
-## What CI does on every push
+## How CI verifies native builds
 
-The reusable workflow builds the library on four hosts: Linux x86_64, Linux
-aarch64, macOS with the pinned Xcode, and Linux inside WSL2 on Windows. Each
-host rebuilds every sandboxed target a second time from scratch and Nix
-compares the two. The Apple targets, which have no sandbox, are built twice
-on the macOS host and compared. Then one job compares every host's hashes
-with every other host's, and with the committed `dnix.lock`. Any difference
-fails the run.
+The reusable workflow builds the library on Linux x86_64, Linux aarch64,
+macOS with the pinned Xcode, and Linux inside WSL2 on Windows. Each
+host builds each sandboxed target twice and Nix compares the outputs.
+The macOS host also builds each Apple target in two fresh workspaces and
+compares the hashes. Each host uploads checksums. The check
+job requires every expected target on each host before comparing the hashes
+with the committed `dnix.lock`. Missing or conflicting results fail the run
+without suggesting a partial lock.
+
+The workflow uses the repository's GitHub Actions cache for Rust, Cargo,
+Rust standard library and Zig downloads. Nix computes the store path from
+the contents of each restored archive. A cache miss falls back to the normal
+Nix downloads. The cache excludes SDKs, build outputs and release assets.
+No extra account or cache credentials are needed.
 
 What that proves: Linux and Windows libraries are identical across three
 Nix systems (the WSL2 host runs the same x86_64 Linux derivations as the
@@ -40,13 +47,13 @@ imports against Windows' own DLLs; nothing loads the arm64 ones, which an
 x64 host cannot.
 
 On a push to the default branch, if the lock names a release that does not
-exist yet, a final job uploads the dynamic libraries from the artifacts the
-hosts just agreed on, after checking each against its host's checksums, and
-creates the GitHub release and tag `native-<release>` on that commit. The
-tag's tree contains the lock that describes it. A manual `workflow_dispatch`
-run never publishes; re-run the push's run instead.
+exist yet, a final job creates the GitHub release and tag `native-<release>`
+on that commit. Only macOS builds every target, so it supplies the release
+files. The job hashes each file again and checks it against the agreed lock
+before publishing. Pull requests and manual runs upload checksums only.
+To retry a release, rerun the push workflow on the default branch.
 
-Calling it from a package:
+## Calling the workflow from a package
 
 ```yaml
 on:
@@ -65,10 +72,12 @@ jobs:
       macos-runner: xcode-27   # the default
 ```
 
-Pin `<commit>` to the same dnix commit as `pubspec.yaml` and `flake.lock`:
-the check job runs dnix's lock tools from that commit, and the workflow runs
-with your repository's write token, so a moving `@main` would hand that
-token to whoever can push to dnix.
+Use the full SHA of the commit that supplied your dnix release for
+`<commit>`. For a release published from a merged pull request, follow
+the merge event on GitHub to the commit on `main`. Check that its SHA
+matches `nodes.dnix.locked.rev` in `flake.lock`. The check job runs
+dnix's lock tools from that revision. Pinning the SHA also limits which
+workflow code can run with your repository's write token.
 
 Never cancel runs on the default branch: a release is created as a draft
 and published last, and a cancelled publish would leave a draft behind that
@@ -80,8 +89,28 @@ installed, so it goes with `toolchains.xcode`), `package-dir` (where
 hook always uses the package dir, so keep the flake there unless only CI
 builds), `attr-prefix` (for flakes that expose a package under a prefix),
 `artifact-suffix` (give every call a distinct one when a run calls the
-workflow more than once), `dart-sdk`. Do not upload other artifacts named
-`sums-*` from the same run.
+workflow more than once), `dart-sdk`. Reserve the artifact names `sums-*`
+and `libraries<artifact-suffix>` for the workflow.
+
+When several packages share a flake, set `flake-dir` and pass `packages`
+as a JSON array. Give each package its repository-relative directory and
+a unique flake attribute prefix. For example, dnix uses these inputs
+to build both fixtures in one Nix installation per host.
+
+```yaml
+with:
+  flake-dir: .
+  packages: |
+    [
+      {"dir":"fixtures/rust", "prefix":"fixture-"},
+      {"dir":"fixtures/host-library", "prefix":"host-library-"}
+    ]
+```
+
+In dnix itself, `test-wsl: true` also runs the Windows Dart tests on that
+same WSL2 host. CI tests both supported ends of the `code_assets` range
+before starting native work. Changes confined to `README.md`, `CHANGELOG.md`
+and `doc/` run the Dart checks alone. A manual run exercises all hosts.
 
 Old releases stay. A published pub version keeps downloading the release its
 lock names, so never delete a `native-*` release.
@@ -117,6 +146,17 @@ package, so `dnix.json`, `dnix.lock`, `flake.nix`, `flake.lock`, and the
 whole Rust workspace with its `Cargo.lock` must be in the archive. Do not
 `.pubignore` the native source.
 
+pub leaves out every file and directory whose name starts with a dot, so
+the pub copy has no `.cargo/config.toml` even when the checkout does. A
+build must not depend on one: a library that build scripts link belongs in
+`rust.hostLibraries`, not in a `.cargo` link override.
+
+pub refuses packages with git dependencies, so a published package depends
+on dnix from pub.dev. Keep `flake.lock` and the workflow's `uses:` at the
+dnix commit that version was published from. The libraries themselves are
+never in the pub archive: the hook downloads them from the release, or from
+the app's mirror, and checks them against the lock.
+
 ## Checking a release yourself
 
 ```
@@ -141,9 +181,10 @@ the macOS job fails until `toolchains.xcode` is bumped the same way.
 The consumer's `flake.lock` has one direct input, `dnix`; nixpkgs and the
 overlays are nested under it, so they are addressed as `dnix/<input>`:
 
-- **dnix**: `nix flake update dnix`, which also re-locks the nested inputs
-  to what dnix's own `flake.lock` pins. Set the same commit as `ref:` in
-  `pubspec.yaml` and in the workflow's `uses:`.
+- **dnix**: Update the hosted dependency in `pubspec.yaml` and run
+  `dart pub get`. Set the release commit SHA in both `inputs.dnix.url` in
+  `flake.nix` and the workflow's `uses:`. Run `nix flake lock` to record
+  that revision and its nested inputs in `flake.lock`.
 - **Rust**: change `toolchains.rust`. The version must exist in the
   rust-overlay revision `flake.lock` pins; `nix flake update
   dnix/rust-overlay` brings newer ones. The Nix build ignores

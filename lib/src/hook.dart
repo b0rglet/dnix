@@ -19,7 +19,9 @@ import 'package:hooks/hooks.dart';
 ///
 /// The mode comes from a `.dnix-build` file in the package checkout, then
 /// the package's `build` user define, then defaults to `prebuilt`. Before
-/// the first `dnix.lock` is written every mode falls back to `dev`.
+/// the first `dnix.lock` is written every mode falls back to `dev`. In
+/// `prebuilt` mode the package's `mirror` user define, a URL template,
+/// replaces the release as the download source; see [DnixLock.mirrorUrl].
 Future<void> buildNativeLibrary(List<String> args) async {
   await build(args, (input, output) async {
     if (!input.config.buildCodeAssets) return;
@@ -96,12 +98,19 @@ Future<void> _build(BuildInput input, BuildOutputBuilder output) async {
   switch (mode) {
     case BuildMode.prebuilt:
       final expected = pinnedHash(lock!, target, fileName);
+      // The app may name a mirror for this package's libraries. It only
+      // changes where the bytes come from: they are verified against the
+      // same lock, and a failed download fails the build.
+      final mirror = input.userDefines['mirror'];
       file = await fetchPrebuilt(
-        url: lock.assetUrl(config.repository, target, fileName),
+        url: mirror == null
+            ? lock.assetUrl(config.repository, target, fileName)
+            : lock.mirrorUrl(mirror, target, fileName),
         fileName: fileName,
         expectedHash: expected,
         cacheDirectory: input.outputDirectoryShared,
         packageName: config.name,
+        mirror: mirror != null,
       );
     case BuildMode.source:
       final expected = pinnedHash(lock!, target, fileName);

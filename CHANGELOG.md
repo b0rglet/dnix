@@ -1,5 +1,31 @@
-## Unreleased
+## 0.1.0
 
+First pub.dev release of dnix, extracted from frostdart.
+
+* The Dart build hook downloads a prebuilt Rust library or builds it with
+  Nix. Both `prebuilt` and `source` verify the library against `dnix.lock`.
+  Use `dev` to test changes before updating the lock.
+* `update_lock` builds the libraries and records their SHA-256 hashes.
+  `verify_release` rebuilds a platform or target and checks its hashes.
+* The reusable GitHub Actions workflow compares builds across four hosts,
+  checks the committed lock and publishes the matching native release
+  from the default branch.
+
+### Build options
+
+* `rust.hostLibraries` in `dnix.json` links a native library from the pinned
+  nixpkgs into build scripts and proc macros, for a `-sys` crate that only
+  build-time code uses and whose C cannot be compiled for dnix's fixed
+  host, such as `libgit2-sys` under a build script that records git
+  information. The override applies only to that host, never to a target,
+  and its store paths do not reach the bytes. Packages that do not list any
+  build exactly as before. A second CI fixture builds a library whose build
+  script calls zlib this way.
+* The `mirror` user define names where an app downloads a package's
+  prebuilt libraries instead of its release: a URL template with
+  `{release}`, `{tag}`, `{target}`, `{file}` and `{asset}`, over http, https
+  or `file:`. Downloads are verified against the lock as before, and a
+  failed one fails the build; nothing falls back to another source.
 * Native Windows source and development builds invoke Nix through WSL2.
   The hook translates paths, builds the requested non-Apple target, copies
   the library back, and retains source mode's pinned hash verification.
@@ -8,10 +34,11 @@
   packages without Apple targets, also work from Windows through WSL2.
   This changes only the Dart build runner; Nix recipes, native sources,
   and expected library hashes are unchanged.
-
 * Source builds resolve the flake from the package directory, supporting
   parent paths containing `#`. Windows source dependencies with non-ASCII
   filenames are tracked correctly.
+
+### Changes for packages migrating from earlier Git revisions
 
 * Three more Windows targets beside `x86_64-pc-windows-msvc`:
   `x86_64-pc-windows-gnullvm` and `aarch64-pc-windows-gnullvm` build with zig's
@@ -65,15 +92,3 @@
   is no longer in the build output, the CI artifacts, or `SHA256SUMS`; its
   member names and debug info carry the build directory and toolchain
   paths, so it could not be compared across machines.
-
-## 0.1.0
-
-* Initial release, extracted from frostdart: the build hook with its
-  prebuilt, source, and dev modes; the Nix environment and Rust driver; the
-  Apple build through a pinned Xcode; the reusable workflow that verifies
-  every push on four hosts and publishes releases; and the tools that
-  update the lock and verify a platform.
-* `dnix.lock` is a source file written by `update_lock`: it records what the
-  native source builds to and names the release, derived from the hashes,
-  that holds those bytes. CI fails when the source and the lock disagree and
-  publishes the release from the default branch.

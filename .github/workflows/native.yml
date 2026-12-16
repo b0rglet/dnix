@@ -15,7 +15,7 @@
 #     cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
 #   jobs:
 #     native:
-#       uses: cypherstack/dnix/.github/workflows/native.yml@<commit>   # the commit pubspec.yaml pins
+#       uses: cypherstack/dnix/.github/workflows/native.yml@<commit>   # nodes.dnix.locked.rev in flake.lock
 name: Native library
 
 on:
@@ -46,281 +46,217 @@ on:
         type: string
         default: '3.13.0'
 
+      packages:
+        description: JSON array of {dir, prefix} entries sharing one flake. Defaults to package-dir and attr-prefix.
+        type: string
+        default: '[{}]'
+      test-wsl:
+        description: Run dnix's own native Windows Dart tests on the WSL build host
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
 jobs:
-  linux:
-    name: Linux x86_64 host
-    runs-on: ubuntu-24.04
+  build:
+    name: ${{ matrix.host }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {host: linux-x86_64, runner: ubuntu-24.04}
+          - {host: linux-aarch64, runner: ubuntu-24.04-arm}
+          - host: macos-arm64
+            runner: ${{ inputs.macos-runner }}
+          - {host: windows-wsl2, runner: windows-2025}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
-      - name: Build every target this host can build
-        working-directory: ${{ inputs.flake-dir || inputs.package-dir }}
-        shell: bash
-        # The tail of the log becomes an annotation, readable without a login.
-        run: |
-          nix build '.#${{ inputs.attr-prefix }}all' -L --out-link result 2>&1 | tee build.log \
-            || { echo "::error::$(grep -v '^warning:' build.log | tail -c 1500 | tr '\n' ' ')"; exit 1; }
-      - name: Rebuild each target from scratch and compare
-        working-directory: ${{ inputs.flake-dir || inputs.package-dir }}
-        shell: bash
-        run: |
-          for dir in result/*/; do
-            [ -d "$dir" ] || continue  # no sandboxed targets at all
-            nix build ".#${{ inputs.attr-prefix }}$(basename "$dir")" --rebuild --no-link -L 2>&1 | tee rebuild.log \
-              || { echo "::error::$(grep -v '^warning:' rebuild.log | tail -c 1500 | tr '\n' ' ')"; exit 1; }
-          done
-      - name: Collect outputs
-        working-directory: ${{ inputs.flake-dir || inputs.package-dir }}
-        run: mkdir -p out && cp -RL result/. out/
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: sums-linux-x86_64${{ inputs.artifact-suffix }}
-          path: ${{ inputs.flake-dir || inputs.package-dir }}/out
-          retention-days: 7
-
-  linux-arm64:
-    name: Linux aarch64 host
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 240
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
-      - name: Build every target this host can build
-        working-directory: ${{ inputs.flake-dir || inputs.package-dir }}
-        shell: bash
-        # The tail of the log becomes an annotation, readable without a login.
-        run: |
-          nix build '.#${{ inputs.attr-prefix }}all' -L --out-link result 2>&1 | tee build.log \
-            || { echo "::error::$(grep -v '^warning:' build.log | tail -c 1500 | tr '\n' ' ')"; exit 1; }
-      - name: Rebuild each target from scratch and compare
-        working-directory: ${{ inputs.flake-dir || inputs.package-dir }}
-        shell: bash
-        run: |
-          for dir in result/*/; do
-            [ -d "$dir" ] || continue  # no sandboxed targets at all
-            nix build ".#${{ inputs.attr-prefix }}$(basename "$dir")" --rebuild --no-link -L 2>&1 | tee rebuild.log \
-              || { echo "::error::$(grep -v '^warning:' rebuild.log | tail -c 1500 | tr '\n' ' ')"; exit 1; }
-          done
-      - name: Collect outputs
-        working-directory: ${{ inputs.flake-dir || inputs.package-dir }}
-        run: mkdir -p out && cp -RL result/. out/
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: sums-linux-aarch64${{ inputs.artifact-suffix }}
-          path: ${{ inputs.flake-dir || inputs.package-dir }}/out
-          retention-days: 7
-
-  macos:
-    name: macOS host
-    runs-on: ${{ inputs.macos-runner }}
-    timeout-minutes: 240
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
-      - name: Build every sandboxed target
-        working-directory: ${{ inputs.flake-dir || inputs.package-dir }}
-        shell: bash
-        # The tail of the log becomes an annotation, readable without a login.
-        run: |
-          nix build '.#${{ inputs.attr-prefix }}all' -L --out-link result 2>&1 | tee build.log \
-            || { echo "::error::$(grep -v '^warning:' build.log | tail -c 1500 | tr '\n' ' ')"; exit 1; }
-      - name: Rebuild each target from scratch and compare
-        working-directory: ${{ inputs.flake-dir || inputs.package-dir }}
-        shell: bash
-        run: |
-          for dir in result/*/; do
-            [ -d "$dir" ] || continue  # no sandboxed targets at all
-            nix build ".#${{ inputs.attr-prefix }}$(basename "$dir")" --rebuild --no-link -L 2>&1 | tee rebuild.log \
-              || { echo "::error::$(grep -v '^warning:' rebuild.log | tail -c 1500 | tr '\n' ' ')"; exit 1; }
-          done
-      - name: Collect outputs
-        working-directory: ${{ inputs.flake-dir || inputs.package-dir }}
-        run: mkdir -p out && cp -RL result/. out/
-      # dnix-apple-build finds the pinned Xcode among the installed bundles.
-      # Apple targets have no sandbox and no second host, so they are built
-      # twice here and the two builds must agree.
-      - name: Build the Apple targets with the pinned Xcode, twice, and compare
-        working-directory: ${{ inputs.flake-dir || inputs.package-dir }}
-        run: |
-          nix develop '.#${{ inputs.attr-prefix }}apple' --command dnix-apple-build "$PWD/out"
-          nix develop '.#${{ inputs.attr-prefix }}apple' --command dnix-apple-build "$PWD/out-again"
-          diff out/SHA256SUMS.apple out-again/SHA256SUMS.apple
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: sums-macos-arm64${{ inputs.artifact-suffix }}
-          path: ${{ inputs.flake-dir || inputs.package-dir }}/out
-          retention-days: 7
-
-  windows:
-    name: Windows host (WSL2)
-    runs-on: windows-2025
-    timeout-minutes: 240
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
-        with:
-          distribution: Ubuntu-24.04
-          wsl-version: 2
-          wsl-conf: |
-            [boot]
-            systemd=true
-          additional-packages: curl xz-utils git ca-certificates
-      - name: Install Nix inside WSL2
-        shell: wsl-bash {0}
-        run: |
-          # Pinned, like the action the other hosts use; bump both together.
-          curl --proto '=https' --tlsv1.2 -sSf -L https://install.determinate.systems/nix/tag/v3.11.2 \
-            | sh -s -- install linux --no-confirm
-      - name: Build on the Linux file system inside WSL2
-        shell: wsl-bash {0}
-        run: |
-          . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
-          workspace=$(wslpath -u '${{ github.workspace }}')
-          # Clone rather than copy: a copy would carry the Windows checkout's
-          # line endings and permissions onto the Linux file system.
-          rm -rf ~/checkout
-          git clone -q "$workspace" ~/checkout
-          cd ~/checkout/'${{ inputs.flake-dir || inputs.package-dir }}'
-          set -o pipefail
-          report() { echo "::error::$(grep -v '^warning:' "$1" | tail -c 1500 | tr '\n' ' ')"; exit 1; }
-          nix build '.#${{ inputs.attr-prefix }}all' -L --out-link result 2>&1 | tee build.log || report build.log
-          for dir in result/*/; do
-            [ -d "$dir" ] || continue  # no sandboxed targets at all
-            nix build ".#${{ inputs.attr-prefix }}$(basename "$dir")" --rebuild --no-link -L 2>&1 | tee rebuild.log \
-              || report rebuild.log
-          done
-          mkdir -p "$workspace/out"
-          cp -RL result/. "$workspace/out/"
-      # The run's only Windows machine loads each x64 library the package
-      # lists, which runs its initialisation and resolves its imports, so one
-      # that cannot load is never released. Imports resolve against Windows'
-      # own directories only: the runner's PATH holds MinGW and other runtimes
-      # an end user does not have. The arm64 libraries cannot load on this
-      # x64 host.
-      - name: Load the x64 Windows libraries
-        shell: pwsh
-        working-directory: out
-        timeout-minutes: 5
-        run: |
-          $config = Get-Content -Raw -LiteralPath (Join-Path $env:GITHUB_WORKSPACE '${{ inputs.package-dir }}/dnix.json') | ConvertFrom-Json
-          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-          foreach ($target in @($config.targets | Where-Object { $_ -like 'x86_64-pc-windows-*' })) {
-            $library = "$target/$($config.library).dll"
-            try {
-              $path = (Resolve-Path -LiteralPath ($library -replace '/', '\')).Path
-              $handle = [System.Runtime.InteropServices.NativeLibrary]::Load($path)
-              [System.Runtime.InteropServices.NativeLibrary]::Free($handle)
-            } catch {
-              "::error::Could not load $library on Windows: $($_.Exception.Message)"
-              exit 1
-            }
-            "::notice::Loaded $library on Windows."
-          }
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: sums-windows-wsl2${{ inputs.artifact-suffix }}
-          path: out
-          retention-days: 7
-
-  check:
-    name: Compare hosts and the lock
-    needs: [linux, linux-arm64, macos, windows]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    outputs:
-      release: ${{ steps.lock.outputs.release }}
-    steps:
-      # Without every host there is nothing to compare the lock against, and
-      # a lock written from the remaining hosts would be incomplete.
-      - name: Every host must have built
-        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
-        env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: |
-          jq -r 'to_entries[] | select(.value.result != "success")
-            | "::error::The \(.key) host job \(.value.result). Fix that first; the lock is checked only when every host built."' <<< "$RESULTS"
-          exit 1
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # dnix's own tools, at the revision of this workflow file. The github
-      # context belongs to the calling run; the job context names the
-      # repository and commit the reusable workflow came from.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A reusable workflow executes in the caller's repository. Fetch the
+      # helper scripts at the workflow commit when they aren't already here.
+      - &tools
+        name: Check out dnix tools
+        id: tools
+        if: ${{ job.workflow_repository != github.repository || job.workflow_sha != github.sha }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .dnix
           persist-credentials: false
+      - if: runner.os != 'Windows'
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - if: runner.os == 'Windows'
+        uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
+        with:
+          distribution: Ubuntu-24.04
+          wsl-version: 2
+          set-as-default: 'true'
+          wsl-conf: |
+            [boot]
+            systemd=true
+      - name: Install WSL tools and Nix
+        if: runner.os == 'Windows'
+        shell: wsl-bash -u root {0}
+        run: |
+          set -euo pipefail
+          # Ubuntu images often have all the tools already. Avoid an apt
+          # update in that case and retry transient mirror failures otherwise.
+          if ! { command -v curl && command -v xz && command -v git && command -v jq; } >/dev/null ||
+             [[ ! -s /etc/ssl/certs/ca-certificates.crt ]]; then
+            apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
+            DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y --no-install-recommends curl xz-utils git jq ca-certificates
+          fi
+          curl --retry 3 --proto '=https' --tlsv1.2 -sSf -L https://install.determinate.systems/nix/tag/v3.11.2 \
+            | sh -s -- install linux --no-confirm
+      - if: runner.os == 'Windows' && inputs.test-wsl
+        uses: dart-lang/setup-dart@6afc89df92d6eb3834022f73cd65adc8cdfcb92d # v1.8.1
+        with:
+          sdk: ${{ inputs.dart-sdk }}
+      - name: Test native Windows Dart to WSL2
+        if: runner.os == 'Windows' && inputs.test-wsl
+        shell: pwsh
+        timeout-minutes: 10
+        env:
+          DNIX_TEST_NIX: '1'
+          DNIX_TEST_WSL_DISTRIBUTION: Ubuntu-24.04
+        run: |
+          dart pub get
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dart test --reporter expanded
+      - name: Reuse Rust and Zig downloads
+        id: cache
+        continue-on-error: true
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/dnix-inputs
+          key: dnix-inputs-v1-${{ matrix.host }}-${{ hashFiles('**/flake.lock', '**/dnix.json', 'nix/defaults.nix') }}
+      - name: Build and independently rebuild every target
+        if: runner.os != 'Windows'
+        shell: bash
+        env: &build-env
+          DNIX_TOOLS: ${{ steps.tools.outcome == 'skipped' && '.' || '.dnix' }}
+          DNIX_HOST: ${{ matrix.host }}
+          DNIX_FLAKE: ${{ inputs.flake-dir || inputs.package-dir }}
+          DNIX_PACKAGE_DIR: ${{ inputs.package-dir }}
+          DNIX_PREFIX: ${{ inputs.attr-prefix }}
+          DNIX_PACKAGES: ${{ inputs.packages }}
+          DNIX_CACHE_HIT: ${{ steps.cache.outputs.cache-hit || 'false' }}
+          # Pass Windows paths through WSL's own path conversion.
+          WSLENV: GITHUB_WORKSPACE/p:RUNNER_TEMP/p:DNIX_TOOLS:DNIX_HOST:DNIX_FLAKE:DNIX_PACKAGE_DIR:DNIX_PREFIX:DNIX_PACKAGES:DNIX_CACHE_HIT
+        run: bash "$GITHUB_WORKSPACE/$DNIX_TOOLS/.github/ci/build.sh"
+      - name: Build and independently rebuild every target in WSL2
+        if: runner.os == 'Windows'
+        shell: wsl-bash {0}
+        env: *build-env
+        run: bash "$GITHUB_WORKSPACE/$DNIX_TOOLS/.github/ci/build.sh"
+      - name: Load the x64 Windows libraries using only system DLLs
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/dnix-out
+        timeout-minutes: 5
+        env:
+          PACKAGES: ${{ inputs.packages }}
+          PACKAGE_DIR: ${{ inputs.package-dir }}
+          PREFIX: ${{ inputs.attr-prefix }}
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          foreach ($package in ($env:PACKAGES | ConvertFrom-Json)) {
+            $dir = $package.dir ?? $env:PACKAGE_DIR
+            $prefix = $package.prefix ?? $env:PREFIX
+            if (!$prefix) { $prefix = 'default' }
+            $config = Get-Content -Raw -LiteralPath "$env:GITHUB_WORKSPACE/$dir/dnix.json" | ConvertFrom-Json
+            foreach ($target in ($config.targets | Where-Object { $_ -like 'x86_64-pc-windows-*' })) {
+              $library = "$prefix/$target/$($config.library).dll"
+              $path = (Resolve-Path -LiteralPath $library).Path
+              $handle = [System.Runtime.InteropServices.NativeLibrary]::Load($path)
+              [System.Runtime.InteropServices.NativeLibrary]::Free($handle)
+              "::notice::Loaded $library on Windows."
+            }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sums-${{ matrix.host }}${{ inputs.artifact-suffix }}
+          path: ${{ runner.temp }}/dnix-sums
+          if-no-files-found: error
+          retention-days: 7
+      # Only macOS produces every target. Upload one set of release bytes
+      # and only for runs that can publish. All four hosts still report sums.
+      - if: ${{ runner.os == 'macOS' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: libraries${{ inputs.artifact-suffix }}
+          path: ${{ runner.temp }}/dnix-out
+          if-no-files-found: error
+          retention-days: 7
+
+  check:
+    # A failed host blocks the entire matrix. Independently require all
+    # manifests, including when a runner never acquired a job.
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *tools
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          # Exactly this call's four artifacts, whatever else the run holds.
           pattern: sums-{linux-x86_64,linux-aarch64,macos-arm64,windows-wsl2}${{ inputs.artifact-suffix }}
           path: artifacts
-      - name: Show what was downloaded
-        run: find artifacts -maxdepth 3 | sort
-      - name: Every target built on more than one host must match
-        run: .dnix/tool/compare_sums.sh artifacts
       - uses: dart-lang/setup-dart@6afc89df92d6eb3834022f73cd65adc8cdfcb92d # v1.8.1
         with:
           sdk: ${{ inputs.dart-sdk }}
-      - name: The committed dnix.lock must be what the source builds to
-        id: lock
+      - name: Compare every host, target and committed lock
+        env:
+          TOOLS: ${{ steps.tools.outcome == 'skipped' && '.' || '.dnix' }}
+          PACKAGES: ${{ inputs.packages }}
+          PACKAGE_DIR: ${{ inputs.package-dir }}
+          PREFIX: ${{ inputs.attr-prefix }}
+          SUFFIX: ${{ inputs.artifact-suffix }}
         run: |
-          (cd .dnix && dart pub get --no-example)
-          lock='${{ inputs.package-dir }}/dnix.lock'
-          committed=$(mktemp)
-          [ -e "$lock" ] && cp "$lock" "$committed" || : > "$committed"
-          # Plain `dart`, not `dart run`: the latter would run the package's build hook.
-          dart .dnix/tool/write_lock.dart '${{ inputs.package-dir }}' artifacts/*/SHA256SUMS*
-          if [ ! -s "$committed" ]; then
-            echo "::error::No dnix.lock is committed. The source builds to the lock below; commit it as $lock."
-            { echo '### Commit this as `'"$lock"'`'; echo '```json'; cat "$lock"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-            cat "$lock"
-            exit 1
-          fi
-          if ! cmp -s "$committed" "$lock"; then
-            echo "::error::$lock does not match what the source builds to. Update it with dart tool/update_lock.dart, or replace it with the lock below."
-            { echo '### Replace `'"$lock"'` with'; echo '```json'; cat "$lock"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-            diff "$committed" "$lock" || true
-            exit 1
-          fi
-          echo "dnix.lock matches the build: release native-$(jq -r .release "$lock")"
-          echo "release=$(jq -r .release "$lock")" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          (cd "$TOOLS" && dart pub get --no-example)
+          packages=$(jq -ce '.[]' <<< "$PACKAGES")
+          status=0
+          while IFS= read -r package; do
+            dir=$(jq -r --arg dir "$PACKAGE_DIR" '.dir // $dir' <<< "$package")
+            prefix=$(jq -r --arg prefix "$PREFIX" '.prefix // $prefix' <<< "$package")
+            dart "$TOOLS/tool/check_artifacts.dart" "$dir" artifacts "${prefix:-default}" "$SUFFIX" || status=1
+          done <<< "$packages"
+          exit "$status"
 
   publish:
-    name: Publish the release the lock names
+    name: Publish ${{ matrix.package.dir || inputs.package-dir }}
     needs: check
-    # Only from the default branch, and only once per set of bytes.
     if: ${{ github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(inputs.packages) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          pattern: sums-{linux-x86_64,linux-aarch64,macos-arm64,windows-wsl2}${{ inputs.artifact-suffix }}
-          path: artifacts
-      - name: Publish unless it already exists
-        shell: bash
+          persist-credentials: false
+          sparse-checkout: dnix.lock
+          sparse-checkout-cone-mode: false
+      - name: Check whether the release already exists
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: native-${{ needs.check.outputs.release }}
+          LOCK: ${{ matrix.package.dir || inputs.package-dir }}/dnix.lock
         run: |
+          set -euo pipefail
+          TAG=native-$(jq -er .release "$LOCK")
           # Only a published release counts; this endpoint does not see drafts.
           # Anything but a clean 404 is no answer, so stop rather than guess.
           if existing=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .html_url 2>&1); then
@@ -338,32 +274,28 @@ jobs:
               echo "Removing a draft of $TAG that an earlier run left behind."
               gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
             done
-          # The hosts agree, so take each dynamic library from whichever
-          # host built it; a second copy must be identical, and every copy
-          # must still hash to what its host recorded.
-          mkdir -p release
-          for lib in artifacts/*/*/*.so artifacts/*/*/*.dll artifacts/*/*/*.dylib; do
-            [ -e "$lib" ] || continue
-            host=$(basename "$(dirname "$(dirname "$lib")")")
-            target=$(basename "$(dirname "$lib")")
-            file=$(basename "$lib")
-            recorded=$(cat "artifacts/$host"/SHA256SUMS* | awk -v p="./$target/$file" '$2 == p { print $1 }')
-            actual=$(sha256sum "$lib" | cut -d' ' -f1)
-            if [ "$recorded" != "$actual" ]; then
-              echo "::error::$host/$target/$file hashes to $actual, not the $recorded its host recorded."
-              exit 1
-            fi
-            name="$target-$file"
-            if [ -e "release/$name" ]; then
-              cmp "release/$name" "$lib" || { echo "$name differs between hosts" >&2; exit 1; }
-            else
-              cp "$lib" "release/$name"
-            fi
-          done
-          if [ -z "$(ls release)" ]; then
-            echo "::error::No libraries to publish; this run's artifacts may have expired. Re-run the whole workflow."
-            exit 1
-          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      - if: steps.release.outputs.tag
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: libraries${{ inputs.artifact-suffix }}
+          path: artifacts
+      - name: Verify each release asset against the agreed lock and publish
+        if: steps.release.outputs.tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+          LOCK: ${{ matrix.package.dir || inputs.package-dir }}/dnix.lock
+          PREFIX: ${{ matrix.package.prefix || inputs.attr-prefix || 'default' }}
+        run: |
+          set -euo pipefail
+          mkdir release
+          jq -er '.files | to_entries[] | [.key, .value] | @tsv' "$LOCK" > expected
+          while IFS=$'\t' read -r key hash; do
+            asset="release/${key/\//-}"
+            cp "artifacts/$PREFIX/$key" "$asset"
+            echo "$hash  $asset" | sha256sum --check -
+          done < expected
           (cd release && sha256sum -- * > SHA256SUMS)
           ls -la release
           # Not the repository's "latest" release: that is for versions.
