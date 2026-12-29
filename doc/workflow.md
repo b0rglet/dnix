@@ -8,7 +8,7 @@ changes to the lock.
 
 ## Changing native code
 
-1. Change the Rust code, `dnix.json`, or `flake.lock`. Adding or removing
+1. Change the native code, `dnix.json`, or `flake.lock`. Adding or removing
    a target is the same: edit `targets`.
 2. Run `dart tool/update_lock.dart`. It builds every target, writes
    `dnix.lock`, and prints the new release name. On a Mac with Nix and the
@@ -108,7 +108,7 @@ and `libraries<artifact-suffix>` for the workflow.
 When several packages share a flake, set `flake-dir` and pass `packages`
 as a JSON array. Give each package its repository-relative directory and
 a unique flake attribute prefix. For example, dnix uses these inputs
-to build both fixtures in one Nix installation per host.
+to build its four fixtures in one Nix installation per host.
 
 ```yaml
 with:
@@ -116,7 +116,9 @@ with:
   packages: |
     [
       {"dir":"fixtures/rust", "prefix":"fixture-"},
-      {"dir":"fixtures/host-library", "prefix":"host-library-"}
+      {"dir":"fixtures/host-library", "prefix":"host-library-"},
+      {"dir":"fixtures/cxx", "prefix":"cxx-"},
+      {"dir":"fixtures/cxx-script", "prefix":"cxx-script-"}
     ]
 ```
 
@@ -156,8 +158,8 @@ release workflow has run for the commit.
 
 Users who choose `source` or `dev` mode build from the pub copy of the
 package, so `dnix.json`, `dnix.lock`, `flake.nix`, `flake.lock`, and the
-whole Rust workspace with its `Cargo.lock` must be in the archive. Do not
-`.pubignore` the native source.
+whole Rust workspace with its `Cargo.lock`, or the `cxx.source` directory,
+must be in the archive. Do not `.pubignore` the native source.
 
 pub leaves out every file and directory whose name starts with a dot, so
 the pub copy has no `.cargo/config.toml` even when the checkout does. A

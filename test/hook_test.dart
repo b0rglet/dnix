@@ -40,6 +40,35 @@ void main() {
     });
   });
 
+  test('a C++ build from source depends on the source directory', () async {
+    final root = await Directory.systemTemp.createTemp('dnix-hook-');
+    addTearDown(() => root.delete(recursive: true));
+    File('${root.path}/dnix.json')
+        .writeAsStringSync('{"cxx": {"source": "native"}}');
+    for (final path in [
+      'flake.nix',
+      'native/CMakeLists.txt',
+      'native/src/library.cpp',
+      // cargo's build directory in a Rust workspace; source here.
+      'native/target/platform.cpp',
+      'native/result/library.so',
+      'native/.git/HEAD',
+      'lib/x.dart',
+    ]) {
+      File('${root.path}/$path').createSync(recursive: true);
+    }
+    final files = sourceFiles(
+      root.uri,
+      DnixConfig.load(root.uri),
+    ).map((uri) => uri.path.substring(root.uri.path.length)).toSet();
+    expect(files, {
+      'flake.nix',
+      'native/CMakeLists.txt',
+      'native/src/library.cpp',
+      'native/target/platform.cpp',
+    });
+  });
+
   test(
     'a workspace at the package root skips the Dart tool directory',
     () async {

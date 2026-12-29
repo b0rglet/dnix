@@ -2,7 +2,7 @@
 
 Native libraries for Dart packages that anyone can rebuild, byte for byte.
 
-A package that ships a Rust library adds dnix and gets:
+A package that ships a Rust or C++ library adds dnix and gets:
 
 - a build hook that downloads the library for the exact release the package
   was published with and checks its hash, or builds it the same way;
@@ -46,6 +46,11 @@ A package that ships a Rust library adds dnix and gets:
    `library` is the crate's library name (`hrf-api` builds `hrf_api`), and
    the crate must build a `cdylib` with an explicit release profile (see
    [doc/configuration.md](doc/configuration.md)).
+
+   A C or C++ library has a `cxx` section in place of `rust` and
+   `toolchains`: `"cxx": { "source": "native" }` builds the CMake project
+   in `native`, and a project with a build of its own names a script. See
+   [What a C++ library needs](doc/configuration.md#what-a-c-library-needs).
 
 4. Create `flake.nix`. Replace `<commit>` here and in step 5 with the full
    Git SHA of the [dnix](https://github.com/cypherstack/dnix) commit used
@@ -137,12 +142,12 @@ package's hook user defines specify `wsl_distribution`; see
 ## More
 
 - [doc/configuration.md](doc/configuration.md): every field of `dnix.json`
-  and `dnix.lock`, what the crate needs, the build modes.
+  and `dnix.lock`, what the crate or the C++ project needs, the build modes.
 - [doc/workflow.md](doc/workflow.md): what CI does, how releases happen,
   how to work on a package, how to bump dnix, Rust, or nixpkgs.
 - [doc/reproducibility.md](doc/reproducibility.md): how the bytes stay
   identical across hosts.
 - [doc/tools.md](doc/tools.md): the maintainer tools.
 
-MIT license. Rust today; Go and C++ drivers can share the same per-target
+MIT license. Rust and C++ today; a Go driver can share the same per-target
 environment.

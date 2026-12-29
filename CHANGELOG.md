@@ -1,3 +1,25 @@
+## Unreleased
+
+* C and C++ libraries. A `cxx` section in `dnix.json`, in place of `rust`,
+  builds the library with the same per-target compilers, hook, lock and
+  releases: `cxx.source` names a CMake project that dnix configures and
+  builds (`cxx.target`, `cxx.options`), or `cxx.build` names a script for
+  a library with a build of its own, such as one that builds its
+  dependencies first. `cxx.sources` pins what the source does not hold, by
+  URL and hash; the build has no network. `cxx.cflags`, `cxx.env` and
+  `cxx.tools` are as for Rust. See
+  [What a C++ library needs](doc/configuration.md#what-a-c-library-needs).
+  Rust packages build from the same derivations as before. Two more CI
+  fixtures build a C++ library for every target: `fixtures/cxx` with
+  CMake, `fixtures/cxx-script` with a build script.
+* For builds written for GCC, the C++ driver's compilers answer version
+  and search-directory queries, compile from standard input, honor
+  `-Wl,--exclude-libs,ALL` on the link of a shared library, and on the GNU
+  Windows targets name objects `x.o`, accept `-mwin32` and come with a
+  `windres` (`RC`, `WINDRES`). They refuse to run in an environment a
+  build has cleared of `DNIX_CC_ARGS`, the flags that keep a library the
+  same on every host. See [C++](doc/reproducibility.md#c).
+
 ## 0.1.1
 
 * The reusable GitHub Actions workflow now runs one local Nix build at

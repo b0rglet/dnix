@@ -1,0 +1,39 @@
+{
+  "name": "dnix_cxx_fixture",
+  "repository": "https://github.com/cypherstack/dnix",
+  "library": "dnix_cxx_fixture",
+  "asset": "dnix_cxx_fixture_bindings_generated.dart",
+  "cxx": {
+    "source": ".",
+    "options": {
+      "FIXTURE_GREETING": "dnix C++ fixture 0.1.0"
+    },
+    "sources": {
+      "sha256.c": {
+        "url": "https://raw.githubusercontent.com/B-Con/crypto-algorithms/cfbde48414baacf51fc7c74f275190881f037d32/sha256.c",
+        "hash": "4cbc93d30c28cee2a056d6f52cbce6e66ff9450f1d712ee4f59761b9b4486fad"
+      },
+      "crypto-algorithms": {
+        "url": "https://github.com/B-Con/crypto-algorithms/archive/cfbde48414baacf51fc7c74f275190881f037d32.tar.gz",
+        "hash": "sha256-ekz2jbHJZB21ouQz55wKBlR1gShZQDlllpy8kqS6bL4=",
+        "unpack": true
+      }
+    }
+  },
+  "targets": [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "aarch64-apple-ios",
+    "aarch64-apple-ios-sim",
+    "x86_64-apple-ios",
+    "aarch64-linux-android",
+    "armv7-linux-androideabi",
+    "x86_64-linux-android",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "x86_64-pc-windows-gnullvm",
+    "aarch64-pc-windows-msvc",
+    "aarch64-pc-windows-gnullvm"
+  ]
+}

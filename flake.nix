@@ -18,10 +18,12 @@
   outputs = { self, nixpkgs, rust-overlay, zig-overlay }:
     let
       dnixLib = import ./nix/lib.nix { inherit nixpkgs rust-overlay zig-overlay; };
-      # The fixture crates exercise the Rust driver in this repository's own
-      # CI. The main one is exposed under a `fixture-` prefix; the one whose
+      # The fixtures exercise the drivers in this repository's own CI. The
+      # main Rust crate is exposed under a `fixture-` prefix; the one whose
       # build script links a library from rust.hostLibraries under
-      # `host-library-`.
+      # `host-library-`; the C++ library, built by CMake from its own source
+      # and two pinned inputs, under `cxx-`; the one a script of its own
+      # builds, under `cxx-script-`.
       fixture = dnixLib.package {
         src = ./fixtures/rust;
         config = ./fixtures/rust/dnix.json;
@@ -30,14 +32,25 @@
         src = ./fixtures/host-library;
         config = ./fixtures/host-library/dnix.json;
       };
+      cxxFixture = dnixLib.package {
+        src = ./fixtures/cxx;
+        config = ./fixtures/cxx/dnix.json;
+      };
+      cxxScriptFixture = dnixLib.package {
+        src = ./fixtures/cxx-script;
+        config = ./fixtures/cxx-script/dnix.json;
+      };
       prefixed = prefix: outputs: nixpkgs.lib.mapAttrs (_system: attrs:
         nixpkgs.lib.mapAttrs' (name: value: nixpkgs.lib.nameValuePair "${prefix}${name}" value) attrs) outputs;
-      both = attr: nixpkgs.lib.recursiveUpdate
+      every = attr: builtins.foldl' nixpkgs.lib.recursiveUpdate { } [
         (prefixed "fixture-" fixture.${attr})
-        (prefixed "host-library-" hostLibraryFixture.${attr});
+        (prefixed "host-library-" hostLibraryFixture.${attr})
+        (prefixed "cxx-" cxxFixture.${attr})
+        (prefixed "cxx-script-" cxxScriptFixture.${attr})
+      ];
     in {
       lib = dnixLib;
-      packages = both "packages";
-      devShells = both "devShells";
+      packages = every "packages";
+      devShells = every "devShells";
     };
 }

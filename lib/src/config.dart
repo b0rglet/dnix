@@ -26,6 +26,7 @@ class DnixConfig {
     'library',
     'asset',
     'rust',
+    'cxx',
     'toolchains',
     'floors',
     'paths',
@@ -40,6 +41,16 @@ class DnixConfig {
     'env',
     'tools',
     'hostLibraries',
+  };
+  static const _knownCxxFields = {
+    'source',
+    'target',
+    'options',
+    'build',
+    'sources',
+    'cflags',
+    'env',
+    'tools',
   };
   static const _knownFloors = {'macos', 'ios', 'android', 'glibc'};
 
@@ -65,6 +76,13 @@ class DnixConfig {
       _knownRustFields,
       'rust.',
     );
+    config._rejectUnknown(config._section('cxx').keys, _knownCxxFields, 'cxx.');
+    if (json.containsKey('rust') && json.containsKey('cxx')) {
+      throw DnixException(
+        '$fileName: "rust" and "cxx" are both present. A package builds its '
+        'library with one driver.',
+      );
+    }
     config._rejectUnknown(
       config._section('floors').keys,
       _knownFloors,
@@ -183,8 +201,28 @@ class DnixConfig {
 
   /// The Rust workspace directory, relative to the package root; `.` is
   /// the root itself. From `rust.workspace`.
-  String get rustWorkspace {
-    final given = _string(_section('rust'), 'workspace', section: 'rust');
+  String get rustWorkspace => _directory('rust', 'workspace');
+
+  /// The cargo package to build, from `rust.crate`.
+  String get rustCrate => _string(_section('rust'), 'crate', section: 'rust');
+
+  /// Whether the library is built by the C++ driver, which a `cxx` section
+  /// selects, instead of the Rust one.
+  bool get usesCxx => _json.containsKey('cxx');
+
+  /// The directory holding the C++ source (its `CMakeLists.txt`, or the
+  /// script named by `cxx.build`), relative to the package root; `.` is the
+  /// root itself. From `cxx.source`.
+  String get cxxSource => _directory('cxx', 'source');
+
+  /// The directories holding the native source, relative to the package
+  /// root. Builds read them, so the hook declares their files as inputs.
+  List<String> get sourceDirectories => [usesCxx ? cxxSource : rustWorkspace];
+
+  /// A directory of the package named by [key] of [section], normalised as
+  /// the flake does: no trailing slashes, no leading `./`, `.` for the root.
+  String _directory(String section, String key) {
+    final given = _string(_section(section), key, section: section);
     var value = given.replaceAll(RegExp(r'/+$'), '');
     if (value.startsWith('./')) value = value.substring(2);
     if (value.isEmpty) value = '.';
@@ -193,19 +231,12 @@ class DnixConfig {
         segments.any((s) => s.isEmpty || s == '..') ||
         value.contains(RegExp(r'[#?\\]'))) {
       throw DnixException(
-        '$fileName: "rust.workspace" must be a directory inside the package, '
+        '$fileName: "$section.$key" must be a directory inside the package, '
         'relative to its root, like src/native or ".", not "$given".',
       );
     }
     return value;
   }
-
-  /// The cargo package to build, from `rust.crate`.
-  String get rustCrate => _string(_section('rust'), 'crate', section: 'rust');
-
-  /// The directories holding the native source, relative to the package
-  /// root. Builds read them, so the hook declares their files as inputs.
-  List<String> get sourceDirectories => [rustWorkspace];
 
   /// Lowest macOS major version the libraries support.
   int get macOSFloor => _floor('macos', 12);

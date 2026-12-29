@@ -127,6 +127,67 @@ void main() {
     );
   });
 
+  test('a cxx section selects the C++ driver', () {
+    final config = write('''
+{
+  "name": "example",
+  "repository": "https://github.com/example/example",
+  "library": "example",
+  "asset": "example_bindings_generated.dart",
+  "cxx": {
+    "source": "native/",
+    "target": "example",
+    "options": {"EXAMPLE_TESTS": "OFF"},
+    "sources": {
+      "dependency": {
+        "url": "https://example.com/dependency.tar.gz",
+        "hash": "",
+        "unpack": true
+      }
+    },
+    "cflags": {"x86_64-unknown-linux-gnu": ["-DEXAMPLE"]},
+    "env": {"EXAMPLE": "1"},
+    "tools": ["autoconf"]
+  },
+  "targets": ["x86_64-unknown-linux-gnu"]
+}
+''');
+    expect(config.usesCxx, isTrue);
+    expect(config.cxxSource, 'native');
+    expect(config.sourceDirectories, ['native']);
+    expect(write('{"cxx": {"source": "./"}}').sourceDirectories, ['.']);
+    expect(
+      write('{"cxx": {"source": ".", "build": "build.sh"}}').cxxSource,
+      '.',
+    );
+    expect(write('{"rust": {"workspace": "."}}').usesCxx, isFalse);
+    expect(write('{}').usesCxx, isFalse);
+  });
+
+  test('every mistake in the cxx section names the field', () {
+    expect(() => write('{"cxx": {}}').cxxSource, complains('"cxx.source"'));
+    expect(
+      () => write('{"cxx": {}}').sourceDirectories,
+      complains('"cxx.source"'),
+    );
+    for (final source in ['/', '..', '../x', '/abs', 'src/a#b', 'a//b']) {
+      expect(
+        () => write('{"cxx": {"source": "$source"}}').cxxSource,
+        complains('"cxx.source" must be'),
+        reason: source,
+      );
+    }
+    expect(
+      () => write('{"cxx": {"sorce": "."}}'),
+      complains('unknown field "cxx.sorce"'),
+    );
+    expect(() => write('{"cxx": "."}'), complains('"cxx" must be an object'));
+    expect(
+      () => write('{"rust": {"workspace": "."}, "cxx": {"source": "."}}'),
+      complains('"rust" and "cxx" are both present'),
+    );
+  });
+
   test('the package root is found from a subdirectory', () async {
     await File('${root.path}/dnix.json').writeAsString('{}');
     final nested = await Directory('${root.path}/a/b').create(recursive: true);

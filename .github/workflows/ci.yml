@@ -67,6 +67,8 @@ jobs:
       packages: |
         [
           {"dir":"fixtures/rust", "prefix":"fixture-"},
-          {"dir":"fixtures/host-library", "prefix":"host-library-"}
+          {"dir":"fixtures/host-library", "prefix":"host-library-"},
+          {"dir":"fixtures/cxx", "prefix":"cxx-"},
+          {"dir":"fixtures/cxx-script", "prefix":"cxx-script-"}
         ]
       test-wsl: true

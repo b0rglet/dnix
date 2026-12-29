@@ -90,6 +90,97 @@ build number as well, which tells a beta from the release.
 
 `nix/environment.nix` describes each target without reference to any build
 tool: compiler, archiver, linker, flags, SDK directories, and a preparation
-step. `nix/rust.nix` is the driver that reads those sets and runs cargo. A
-Go or CMake driver would read the same sets and run its own tool; the parts
-that took the effort to get right are shared.
+step. `nix/rust.nix` is the driver that reads those sets and runs cargo;
+`nix/cxx.nix` reads the same sets and runs CMake, or a package's own build
+script. A Go driver would do the same with its own tool; the parts that
+took the effort to get right are shared.
+
+## C++
+
+A C++ library is compiled by the compilers a Rust library's C is: zig's
+clang for Linux and Windows, the NDK's for Android, Xcode's for Apple. What
+the C++ driver adds is what cargo used to take care of, or never met:
+
+- **The inputs.** A C++ project has no lock file. Everything its source
+  does not hold is listed in `cxx.sources` with a hash and fetched by Nix
+  as a fixed-output derivation; the build has no network to fetch anything
+  else with.
+- **Flags a build cannot drop.** cargo's cc crate passes `CFLAGS` to every
+  compile. A CMake project or a `configure` script may ignore them, replace
+  them, or ask for debug information. So the flags that keep host details
+  out (`-g0`, `-fno-ident`, the path remaps, the NDK's crt directory) are
+  added by the compiler wrappers, after the build's own arguments, where
+  the last one wins, and so is what every link needs. The wrappers read
+  them from `DNIX_CC_ARGS` and will not run without it: a build that
+  clears its environment fails, where it would otherwise go on and make a
+  library that differs per host.
+- **The C++ runtime zig builds.** zig compiles libc++, libc++abi, and
+  libunwind for the target the first time a link needs them, with debug
+  information unless that link strips it, and their line tables name zig's
+  headers by store path. Every link through the zig wrappers strips debug
+  sections.
+- **The C++ runtime in the library.** It is linked statically wherever the
+  system has none, so a library is one file: zig's libc++ on Linux and GNU
+  Windows, the NDK's `libc++_static` on Android with its symbols kept out
+  of the exports, both by the wrappers, and Microsoft's static runtime
+  (`/MT`) on MSVC Windows, by the CMake build dnix runs. Apple platforms
+  have libc++ in the system, and a library there uses it.
+- **The compiler for the build machine.** A build that compiles a program
+  only to run it (a code generator, `protoc`, a table of constants) gets
+  the pinned zig again, as `CC_FOR_BUILD`: on Linux linking statically
+  against zig's musl, since the sandbox has no dynamic loader for the host,
+  and without the sanitizer zig adds to unoptimised builds. The same
+  generator is then built from the same compiler on every host. (An Apple
+  target's build has Xcode's compiler for the Mac instead.)
+- **What zig's cc does not compile.** zig's cc compiles files. A command
+  with none it hands to clang as it stands: with zig's spelling of the
+  target, glibc floor included, which clang rejects, and without the
+  target's headers. Boost's build and libtool ask the compiler its version
+  and search directories that way and take the failure for a broken
+  compiler; a Makefile that lists a header's macros pipes the source in on
+  standard input. In front of the zig compilers the C++ driver puts a
+  script, `nix/zig-cc-front.sh`, that sends a query to zig without the
+  floor and writes piped source to a file first, which the compiler
+  records as `/stdin/stdin.c`. cargo's cc crate does neither, so the Rust
+  driver's wrappers are unchanged.
+- **`--exclude-libs`.** A library made of static libraries links with
+  `-Wl,--exclude-libs,ALL` so that it exports its own functions and not its
+  dependencies'. The NDK's linker takes the option; zig's cc reads linker
+  options itself and refuses this one. The same script takes it off the
+  command and, where the command links a shared library for Linux, passes
+  a version script instead: the symbols the objects on the command define
+  stay global and everything else, zig's C++ runtime included, becomes
+  local, which is what the option means. A DLL whose code marks its
+  exports (`__declspec(dllexport)`, or a `.def` file) exports nothing
+  else, so there the option is dropped; a DLL that marks none would export
+  every symbol, and the link fails saying so, as does `--exclude-libs` with
+  a list of archives rather than `ALL`. A program exports nothing either
+  way, so a `configure` test with the option in `LDFLAGS` links without it.
+- **What a GNU Windows build expects of its compiler.** zig names an object
+  it is given no name for `x.obj`, as Microsoft's compiler does; a
+  `configure` script that finds it decides the host is not a GNU one, and
+  libtool then refuses its own objects. The script names it `x.o`. It also
+  drops `-mwin32`, which GCC takes to define the macros of a Windows target
+  and zig does not know; the target defines them without it. Resources are
+  compiled by LLVM's `windres` (`RC`, `WINDRES`), preprocessing with the
+  target's compiler.
+- **Warnings about dnix's own flags.** The wrappers add their flags to every
+  command, and clang warns of each one a command has no use for, a link
+  flag on a command that only compiles. A build that turns warnings into
+  errors would fail on them, so that one warning is off.
+- **CMake.** The toolchain file names the wrappers, so CMake does not
+  search the host for a compiler; the store paths in that file stay in the
+  build tree. A build tree's run path is not written into the library
+  (`CMAKE_BUILD_WITH_INSTALL_RPATH`), and zig's linker is not asked for a
+  dependency file it does not write.
+
+The build ends with a check, as the Rust driver's does: a library that
+embeds a build directory other than the sandbox's `/build` fails the build.
+The C++ driver also fails one that embeds a store path, since the
+toolchains' paths differ per host system, and prints the paths it found;
+on a Mac, where the toolchain is Xcode, it fails one that embeds Xcode's
+location.
+
+Two fixtures keep this working on every target: `fixtures/cxx`, which
+CMake builds, and `fixtures/cxx-script`, whose build script reads neither
+`CFLAGS` nor `LDFLAGS` and runs each of the commands above.

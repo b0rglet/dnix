@@ -1,7 +1,7 @@
 # The per-target build environment: which compiler, archiver, and linker
 # each target uses, the flags that keep their output host-independent, and
 # the SDKs they need. Nothing here knows which build tool consumes it; the
-# language drivers (rust.nix and later ones) read these attribute sets.
+# language drivers (rust.nix and cxx.nix) read these attribute sets.
 #
 # Every target set has: cc, cxx, ar, ranlib, linker (names of wrappers that `tools`
 # puts on PATH; see cc-wrapper.sh for why names rather than paths), cflags
@@ -10,6 +10,10 @@
 # path remap, since clang-cl spells them differently), tools
 # (nativeBuildInputs), and prepare (bash run before the build, which may
 # append to the arrays dnix_cflags, dnix_include_dirs, and dnix_lib_dirs).
+# For a driver that runs CMake itself there are cmake (bash run after
+# prepare, which leaves CMAKE_TOOLCHAIN_FILE naming a toolchain file for
+# the target) and roots (the toolchain's own directories, with the names
+# they are recorded under).
 # Targets built through cargo-zigbuild (Linux, and Windows with the GNU
 # ABI) add zigTarget, zig's spelling of the triple, and cargoTarget, the
 # triple cargo-zigbuild is given, which for Linux carries the glibc floor.
@@ -377,6 +381,67 @@ let
     EOF
   '';
 
+  # What a driver that runs CMake itself adds after `prepare`: a toolchain
+  # file naming the platform and the same wrappers, as the Windows targets'
+  # `prepare` already writes for build scripts, so CMake compiles with
+  # exactly what every other build tool is given. Kept out of `prepare`,
+  # which the Rust driver runs: a crate's CMake build is configured by
+  # cargo-zigbuild and the NDK there.
+  cmakeFile = ''
+    export CMAKE_GENERATOR=Ninja
+    export CMAKE_TOOLCHAIN_FILE=$TMPDIR/dnix-toolchain.cmake
+  '';
+  # zig's linker driver has no --dependency-file, which CMake passes to a
+  # GNU-style linker it has not been told lacks it.
+  cmakeZig = ''
+    set(CMAKE_C_LINKER_DEPFILE_SUPPORTED FALSE)
+    set(CMAKE_CXX_LINKER_DEPFILE_SUPPORTED FALSE)
+  '';
+  linuxCmake = target: cmakeFile + ''
+    cat > "$CMAKE_TOOLCHAIN_FILE" <<EOF
+    set(CMAKE_SYSTEM_NAME Linux)
+    set(CMAKE_SYSTEM_PROCESSOR ${builtins.head (lib.splitString "-" target)})
+    set(CMAKE_C_COMPILER $(command -v ${ccName target}))
+    set(CMAKE_CXX_COMPILER $(command -v ${cxxName target}))
+    set(CMAKE_AR $(command -v ${arName target}))
+    set(CMAKE_RANLIB $(command -v ${ranlibName target}))
+    ${cmakeZig}EOF
+  '';
+  androidAbi = target: {
+    "aarch64-linux-android" = "arm64-v8a";
+    "armv7-linux-androideabi" = "armeabi-v7a";
+    "i686-linux-android" = "x86";
+    "x86_64-linux-android" = "x86_64";
+  }.${target};
+  # CMake's own Android support takes the compilers from the NDK it is
+  # pointed at, past the wrappers. A system version of 1 is what toolchain
+  # files older than that support set, and CMake leaves a build that says
+  # so alone; the variables below are the ones such files define.
+  androidCmake = target: cmakeFile + ''
+    cat > "$CMAKE_TOOLCHAIN_FILE" <<EOF
+    set(CMAKE_SYSTEM_NAME Android)
+    set(CMAKE_SYSTEM_VERSION 1)
+    set(CMAKE_SYSTEM_PROCESSOR ${builtins.replaceStrings [ "armv7" ] [ "armv7-a" ] (builtins.head (lib.splitString "-" target))})
+    set(CMAKE_ANDROID_ARCH_ABI ${androidAbi target})
+    set(ANDROID_ABI ${androidAbi target})
+    set(ANDROID_PLATFORM android-${toString floors.android})
+    set(ANDROID_NATIVE_API_LEVEL ${toString floors.android})
+    set(CMAKE_C_COMPILER $(command -v ${ccName target}))
+    set(CMAKE_CXX_COMPILER $(command -v ${cxxName target}))
+    set(CMAKE_AR $(command -v ${arName target}))
+    set(CMAKE_RANLIB $(command -v ${ranlibName target}))
+    EOF
+  '';
+  # Where each toolchain keeps its headers, and the name the path is given
+  # in anything the compiler records. A C++ header that reports its own
+  # location (an assertion in an inline function) would otherwise carry a
+  # store path, and zig's and the NDK's differ per host system.
+  zigRoots = [ { path = "${zig}"; name = "/zig"; } ];
+  androidRoots = [ {
+    path = "${androidSdk}/libexec/android-sdk/ndk-bundle/toolchains/llvm/prebuilt/${ndkHost}";
+    name = "/ndk";
+  } ];
+
   linuxTarget = target: {
     cc = ccName target;
     cxx = cxxName target;
@@ -389,6 +454,8 @@ let
     prefixMapFlag = "-ffile-prefix-map=";
     tools = [ zig (zigCc target (zigTriple target)) (zigCxx target (zigTriple target)) (zigAr target) (zigRanlib target) ];
     prepare = "";
+    cmake = linuxCmake target;
+    roots = zigRoots;
     zigTarget = zigTriple target;
     cargoTarget = "${target}.${floors.glibc}";
   };
@@ -413,6 +480,8 @@ let
       # a search of the build machine turns up.
       export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=${ndkSysroot}"
     '';
+    cmake = androidCmake target;
+    roots = androidRoots;
   };
   cmakeProcessor = target: if windowsArch target == "aarch64" then "ARM64" else "AMD64";
   # Windows with the GNU ABI: zig's clang, lld, and bundled MinGW-w64, the
@@ -476,6 +545,13 @@ let
       set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
       EOF
     '';
+    # `prepare` wrote the toolchain file; a driver that links through CMake
+    # needs one more thing in it.
+    cmake = ''
+      cat >> "$CMAKE_TOOLCHAIN_FILE" <<EOF
+      ${cmakeZig}EOF
+    '';
+    roots = zigRoots;
     zigTarget = triple;
     cargoTarget = target;
   };
@@ -498,23 +574,21 @@ let
     prefixMapFlag = "/clang:-ffile-prefix-map=";
     tools = [ zig llvm.lld windowsRc llvm.llvm pkgs.ninja (windowsCc target) (windowsArchiver target) windowsLib (windowsRanlib target) ];
     prepare = windowsPrepare target;
+    # `prepare` wrote the whole toolchain file.
+    cmake = "";
+    roots = zigRoots;
   };
-in
-{
-  inherit pureTargets appleTargets linuxTargets androidTargets windowsTargets xwinSdk;
-  targets = lib.genAttrs pureTargets (target:
-    if lib.elem target linuxTargets then linuxTarget target
-    else if lib.elem target androidTargets then androidTarget target
-    else if lib.elem target windowsGnuTargets then windowsGnuTarget target
-    else windowsTarget target);
-  # Bash every driver runs first: caches inside the sandbox, a fixed
-  # timestamp for anything that stamps one.
-  setup = ''
+  # Bash every driver runs first, in three parts: caches inside the
+  # sandbox and a fixed timestamp for anything that stamps one, what
+  # bindgen needs, and the arrays `prepare` appends to.
+  setupCaches = ''
     export HOME=$TMPDIR
     export XDG_CACHE_HOME=$TMPDIR/cache
     export ZIG_GLOBAL_CACHE_DIR=$TMPDIR/zig-global
     export ZIG_LOCAL_CACHE_DIR=$TMPDIR/zig-local
     export SOURCE_DATE_EPOCH=0
+  '';
+  setupBindgen = ''
     # bindgen loads libclang at build time. Without this it searches the
     # host, which finds nothing in the Linux sandbox and the Mac's own
     # Xcode or Command Line Tools copy on macOS, so builds would fail on
@@ -526,8 +600,24 @@ in
     # bindings; the clang that belongs to the libclang above answers the
     # same everywhere.
     export CLANG_PATH=${llvm.libclang}/bin/clang
+  '';
+  setupArrays = ''
     dnix_cflags=()
     dnix_include_dirs=()
     dnix_lib_dirs=()
   '';
+in
+{
+  inherit pureTargets appleTargets linuxTargets androidTargets windowsTargets xwinSdk;
+  targets = lib.genAttrs pureTargets (target:
+    if lib.elem target linuxTargets then linuxTarget target
+    else if lib.elem target androidTargets then androidTarget target
+    else if lib.elem target windowsGnuTargets then windowsGnuTarget target
+    else windowsTarget target);
+  # Bash every driver runs first: caches inside the sandbox, a fixed
+  # timestamp for anything that stamps one.
+  setup = setupCaches + setupBindgen + setupArrays;
+  # The same without bindgen's part, for a driver whose builds never run
+  # it: libclang is then no input of theirs.
+  setupWithoutBindgen = setupCaches + setupArrays;
 }

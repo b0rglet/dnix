@@ -225,7 +225,10 @@ Iterable<Uri> sourceFiles(Uri packageRoot, DnixConfig config) sync* {
       packageRoot.resolveUri(Uri(pathSegments: [...directory.split('/'), ''])),
     );
     if (!base.existsSync()) continue;
-    yield* gitTrackedFiles(base) ?? _files(base, root: base);
+    yield* gitTrackedFiles(base) ??
+        // `target` is where cargo builds; in C++ source it is a directory
+        // like any other.
+        _files(base, root: base, skipTarget: !config.usesCxx);
   }
 }
 
@@ -259,16 +262,20 @@ List<Uri>? gitTrackedFiles(Directory directory) {
   return files;
 }
 
-Iterable<Uri> _files(Directory directory, {required Directory root}) sync* {
+Iterable<Uri> _files(
+  Directory directory, {
+  required Directory root,
+  required bool skipTarget,
+}) sync* {
   for (final entry in directory.listSync(followLinks: false)) {
     final name = entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
     if (entry is Directory) {
       if (name == '.git' || name == '.dart_tool') continue;
       if (directory.path == root.path &&
-          (name == 'target' || name.startsWith('result'))) {
+          ((skipTarget && name == 'target') || name.startsWith('result'))) {
         continue;
       }
-      yield* _files(entry, root: root);
+      yield* _files(entry, root: root, skipTarget: skipTarget);
     } else if (entry is File) {
       yield entry.uri;
     }
