@@ -229,6 +229,26 @@ let
         # host-specific; see cc-wrapper.sh. They are spelled as the
         # target's compiler takes them.
         ccargs=()
+        ${lib.optionalString (msvc && isDarwin) ''
+          # Clang's Microsoft ABI hashes the input name into anonymous
+          # namespace RTTI before applying -ffile-prefix-map. Give it the
+          # Linux sandbox's /build name even for absolute inputs from CMake.
+          # The lower VFS layer reads the real files under that name. The
+          # upper one redirects the driver's existing paths to those names.
+          cat > "$TMPDIR/dnix-read.yaml" <<EOF
+          version: 0
+          use-external-names: false
+          roots: [{type: directory-remap, name: /build, external-contents: "$TMPDIR"}]
+          EOF
+          cat > "$TMPDIR/dnix-name.yaml" <<EOF
+          version: 0
+          use-external-names: true
+          roots: [{type: directory-remap, name: "$TMPDIR", external-contents: /build}]
+          EOF
+          ccargs+=(/clang:-ivfsoverlay "/clang:$TMPDIR/dnix-read.yaml"
+                   /clang:-ivfsoverlay "/clang:$TMPDIR/dnix-name.yaml")
+          remaps+=("/build=/build" "/build/''${PWD#"$TMPDIR"/}=${paths.workspace}")
+        ''}
         for remap in "''${remaps[@]}"; do
           ccargs+=("${t.prefixMapFlag}$remap")
         done

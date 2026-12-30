@@ -114,6 +114,13 @@ the C++ driver adds is what cargo used to take care of, or never met:
   them from `DNIX_CC_ARGS` and will not run without it: a build that
   clears its environment fails, where it would otherwise go on and make a
   library that differs per host.
+- **MSVC type names.** Clang hashes the source file name into the names
+  of types in anonymous namespaces before applying `-ffile-prefix-map`.
+  A random macOS sandbox path can therefore change a DLL's runtime type
+  information even when `__FILE__` is stable. For MSVC targets on macOS,
+  two Clang filesystem overlays let the driver open the original paths
+  and give the compiler the same `/build` paths it sees on Linux. The
+  fixture exercises this with `dynamic_cast` on anonymous namespace types.
 - **The C++ runtime zig builds.** zig compiles libc++, libc++abi, and
   libunwind for the target the first time a link needs them, with debug
   information unless that link strips it, and their line tables name zig's
@@ -164,10 +171,11 @@ the C++ driver adds is what cargo used to take care of, or never met:
   and zig does not know; the target defines them without it. Resources are
   compiled by LLVM's `windres` (`RC`, `WINDRES`), preprocessing with the
   target's compiler.
-- **Warnings about dnix's own flags.** The wrappers add their flags to every
-  command, and clang warns of each one a command has no use for, a link
-  flag on a command that only compiles. A build that turns warnings into
-  errors would fail on them, so that one warning is off.
+- **Warnings about dnix's own flags.** Clang warns about compile flags
+  on a link and link flags on a compile. Under `-Werror` these warnings
+  break the build. On Apple targets the wrapper exempts only its own
+  `-fno-ident` from this check. On the other targets the wrappers disable
+  the unused command-line argument warning for the whole command.
 - **CMake.** The toolchain file names the wrappers, so CMake does not
   search the host for a compiler; the store paths in that file stay in the
   build tree. A build tree's run path is not written into the library

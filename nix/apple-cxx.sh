@@ -169,14 +169,16 @@ EOF
   for remap in "${remaps[@]}"; do
     ccargs+=("-ffile-prefix-map=$remap")
   done
-  ccargs+=(-g0)
+  # Clang has no use for -fno-ident when linking existing objects. Scope
+  # the exemption to our flag so -Werror still catches unused project flags.
+  ccargs+=(-g0 --start-no-unused-arguments -fno-ident --end-no-unused-arguments)
   export DNIX_BUILD_ROOT=$root
   DNIX_CC_ARGS=$(printf '%s\n' "${ccargs[@]}")
   export DNIX_CC_ARGS
 
   # The flags the package adds for this target, from dnix.json.
   cflags=$(jq -r --arg t "$target" '.cxx.cflags[$t] // [] | join(" ")' "$settings")
-  export CFLAGS="-g0 -fno-ident${cflags:+ $cflags}"
+  export CFLAGS="-g0${cflags:+ $cflags}"
   export CXXFLAGS=$CFLAGS
   # Room for tools that rewrite the install name to an absolute path (dart
   # test does), and no debug map from the linker.

@@ -29,9 +29,10 @@ set_target_properties(dnix_cxx_fixture PROPERTIES
   CXX_VISIBILITY_PRESET hidden)
 target_link_libraries(dnix_cxx_fixture PRIVATE Threads::Threads pinned)
 
-# The link says otherwise the way a library made of static libraries does
-# where the linker is a GNU one: nothing an archive defines is exported,
-# the C++ runtime's functions included.
-if(NOT MSVC AND NOT APPLE)
+if(APPLE)
+  # Compile-only flags from dnix must not break a strict project's link.
+  target_link_options(dnix_cxx_fixture PRIVATE -Werror)
+elseif(NOT MSVC)
+  # Hide symbols from static archives, including the C++ runtime.
   target_link_options(dnix_cxx_fixture PRIVATE -Wl,--exclude-libs,ALL)
 endif()

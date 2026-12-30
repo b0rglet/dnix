@@ -19,6 +19,11 @@
   `windres` (`RC`, `WINDRES`). They refuse to run in an environment a
   build has cleared of `DNIX_CC_ARGS`, the flags that keep a library the
   same on every host. See [C++](doc/reproducibility.md#c).
+* Apple C++ builds using `-Werror` can link existing objects without
+  Clang rejecting dnix's compile-only `-fno-ident` flag. Clang still
+  reports unused arguments from the project.
+* C++ builds for the Windows MSVC ABI now use the same source paths for
+  anonymous namespace type names on macOS and Linux.
 
 ## 0.1.1
 

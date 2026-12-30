@@ -302,6 +302,22 @@ and pass `$LDFLAGS` to its link, which leaves room for tools that rewrite
 that name. `fixtures/cxx-script/build.sh` is a script that builds for every
 kind of target this way.
 
+When a CMake project uses `ExternalProject_Add` to build a code generator,
+the nested CMake process inherits `CMAKE_TOOLCHAIN_FILE` too. For a
+generator that must run on the Mac, give only the outer project the target
+toolchain. Keep the host compilers in scope through the build step, when
+CMake configures the nested project.
+
+```sh
+(
+  toolchain=$CMAKE_TOOLCHAIN_FILE
+  unset CMAKE_TOOLCHAIN_FILE
+  export CC=$CC_FOR_BUILD CXX=$CXX_FOR_BUILD
+  cmake -S . -B "$TMPDIR/build" -DCMAKE_TOOLCHAIN_FILE="$toolchain"
+  cmake --build "$TMPDIR/build" --parallel "$DNIX_JOBS"
+)
+```
+
 A script that builds for the MSVC targets asks for Microsoft's static C++
 runtime itself (`-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`, or `/MT`),
 as the CMake build dnix runs does.

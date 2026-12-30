@@ -1,0 +1,20 @@
+{
+  "release": "752cc1b50fdf",
+  "date": "2026-12-30",
+  "files": {
+    "aarch64-apple-darwin/libdnix_cxx_fixture.dylib": "e02b1a0deb92c099a42226b8f5286ab6e9cf88e8d19fe3f954ca765960e5815d",
+    "aarch64-apple-ios-sim/libdnix_cxx_fixture.dylib": "6893bd110e4b3363e6771209b3852e401a9534b61e606f7059628b6d6db556b5",
+    "aarch64-apple-ios/libdnix_cxx_fixture.dylib": "799cbf61f9ae9e84237ede2d3690fa5f7c0db2a4eabff578db6f9d15bb22ced8",
+    "aarch64-linux-android/libdnix_cxx_fixture.so": "927fcf5c05794b2a688e88174f64652d7d4a7e459e511d89de95b6f88ca7be12",
+    "aarch64-pc-windows-gnullvm/dnix_cxx_fixture.dll": "88593a6e679ac412d8565ab62efb429bccc2c9b8f25e73f6545c5a06ea00f4e1",
+    "aarch64-pc-windows-msvc/dnix_cxx_fixture.dll": "12278577b270bf68d49c7aaa8ef12b3ea97e258ed5af0bc90e9ec498f0eea729",
+    "aarch64-unknown-linux-gnu/libdnix_cxx_fixture.so": "95b29f3ff7cdf459048d4311f8096159eaf04ed648c77420095d2dc20bb85356",
+    "armv7-linux-androideabi/libdnix_cxx_fixture.so": "583f55a704395edf7c8fa6688c8eb67f6f13efe4baa39243c5a62b69086e56b0",
+    "x86_64-apple-darwin/libdnix_cxx_fixture.dylib": "3975dccf3c30ec701a5f6723eab3092f28039b525a6199b7f64eff8174d1f76d",
+    "x86_64-apple-ios/libdnix_cxx_fixture.dylib": "bdfb44e0c9e0e5e2b4fcb2d10a9b827d48645cbc028386fc67b3421704f04a0d",
+    "x86_64-linux-android/libdnix_cxx_fixture.so": "c1efda2efec4365de6351634b06b7693c2afac9655a9ae36ab2311c6dbffec52",
+    "x86_64-pc-windows-gnullvm/dnix_cxx_fixture.dll": "ef71a5d6ce7559162c1fec13260dbfce9457a61e11952e4a5a72da296892f316",
+    "x86_64-pc-windows-msvc/dnix_cxx_fixture.dll": "7058e405f8ff6c7dd08871e30c67913784c16a79f1fcfc7365f0e238433fa0ae",
+    "x86_64-unknown-linux-gnu/libdnix_cxx_fixture.so": "ee8fd5c7469e5009de3b1561e9463d1ba35de65fbd8e8f8236901e4e26f2a2a7"
+  }
+}
