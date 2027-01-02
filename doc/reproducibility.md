@@ -180,7 +180,14 @@ the C++ driver adds is what cargo used to take care of, or never met:
   search the host for a compiler; the store paths in that file stay in the
   build tree. A build tree's run path is not written into the library
   (`CMAKE_BUILD_WITH_INSTALL_RPATH`), and zig's linker is not asked for a
-  dependency file it does not write.
+  dependency file it does not write. nixpkgs' CMake also puts the build
+  host's C library on the system paths that `find_library`, `find_path`
+  and `find_package` search. A project that links `rt` when it finds it
+  found glibc's on a Linux host and nothing on a Mac: a link error for
+  another architecture, a dependency on `librt.so.1` in an x86_64 Android
+  library. Finds for Linux, Android and Windows targets leave those paths
+  out (`CMAKE_FIND_USE_CMAKE_SYSTEM_PATH`); Apple targets keep them, since
+  the SDK is found there.
 
 The build ends with a check, as the Rust driver's does: a library that
 embeds a build directory other than the sandbox's `/build` fails the build.

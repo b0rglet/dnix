@@ -24,6 +24,10 @@
   reports unused arguments from the project.
 * C++ builds for the Windows MSVC ABI now use the same source paths for
   anonymous namespace type names on macOS and Linux.
+* CMake builds for Linux, Android and Windows targets no longer search
+  CMake's system paths, where a Linux build host keeps its own C library.
+  A `find_library` could link the host's library into the target, or fail
+  on another architecture. Apple targets still find the SDK there.
 
 ## 0.1.1
 
