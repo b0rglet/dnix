@@ -1,14 +1,14 @@
 import 'dart:io';
 
+import 'package:dnix/src/exception.dart';
 import 'package:dnix/src/lock.dart';
 
 /// Writes a package's `dnix.lock` from SHA256SUMS files of its builds:
 ///
 ///     write_lock <package-dir> <SHA256SUMS>...
 ///
-/// Only dynamic libraries are recorded. The caller is responsible for
-/// checking that the hosts agree and cover every target. Returns the
-/// process exit code.
+/// Only dynamic libraries are recorded. Repeated entries must agree.
+/// The caller checks target coverage. Returns the process exit code.
 int writeLock(List<String> args) {
   if (args.length < 2) {
     stderr.writeln('usage: write_lock <package-dir> <SHA256SUMS>...');
@@ -16,9 +16,14 @@ int writeLock(List<String> args) {
   }
   final [dir, ...sums] = args;
   final root = Directory(dir).absolute.uri;
-  final files = <String, String>{};
-  for (final path in sums) {
-    files.addAll(dynamicLibraryHashes(File(path).readAsLinesSync()));
+  final Map<String, String> files;
+  try {
+    files = dynamicLibraryHashes(
+      sums.expand((path) => File(path).readAsLinesSync()),
+    );
+  } on DnixException catch (error) {
+    stderr.writeln(error.message);
+    return 1;
   }
   if (files.isEmpty) {
     stderr.writeln('No dynamic libraries listed in ${sums.join(', ')}.');

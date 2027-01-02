@@ -40,11 +40,11 @@ settings=${DNIX_SETTINGS:?run inside the apple shell}
 name=$(jq -r .name "$settings")
 library=$(jq -r .library "$settings")
 
+configured=()
+while IFS= read -r target; do configured+=("$target"); done \
+  < <(jq -r '.targets[] | select(contains("-apple-"))' "$settings")
 targets=("$@")
-if [ ${#targets[@]} -eq 0 ]; then
-  while IFS= read -r target; do targets+=("$target"); done \
-    < <(jq -r '.targets[] | select(contains("-apple-"))' "$settings")
-fi
+if [ ${#targets[@]} -eq 0 ]; then targets=("${configured[@]}"); fi
 
 # The SDK version is embedded in every Mach-O, so the Xcode version is part
 # of the reference environment. DNIX_ANY_XCODE=1 builds with whatever
@@ -230,5 +230,14 @@ EOF
   rm -rf "$root"
 done
 
-(cd "$out" && find . -type f -path './*-apple-*' | sort | xargs shasum -a 256 > SHA256SUMS.apple)
+# Keep earlier single-target builds in the manifest without picking up
+# unrelated files or libraries left in a reused output directory.
+(
+  cd "$out"
+  printf './%s/\n' "${configured[@]}" "${targets[@]}" | LC_ALL=C sort -u |
+    while IFS= read -r directory; do
+      file=${directory}lib$library.dylib
+      if [ -f "$file" ]; then shasum -a 256 "$file"; fi
+    done > SHA256SUMS.apple
+)
 echo "Wrote $out/SHA256SUMS.apple"

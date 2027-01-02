@@ -87,6 +87,46 @@ void main() {
   );
 
   test(
+    'write_lock accepts matching builds and preserves the lock on disagreement',
+    () {
+      final root = Directory.systemTemp.createTempSync('dnix-lock-');
+      addTearDown(() => root.deleteSync(recursive: true));
+      const library = 'aarch64-apple-darwin/libx.dylib';
+      final first = File('${root.path}/first')
+        ..writeAsStringSync('$hash1  ./$library\n');
+      final second = File('${root.path}/second')
+        ..writeAsStringSync('$hash1 *$library\n');
+      final args = [root.path, first.path, second.path];
+      expect(writeLock(args), 0);
+      expect(DnixLock.load(root.uri)!.files, {library: hash1});
+      final lock = File('${root.path}/dnix.lock');
+      final before = lock.readAsStringSync();
+
+      second.writeAsStringSync('$hash2 *$library\n');
+      expect(writeLock(args), 1);
+      expect(lock.readAsStringSync(), before);
+
+      first.writeAsStringSync('$hash1  ./$library\n$hash2  ./$library\n');
+      expect(writeLock([root.path, first.path]), 1);
+      expect(lock.readAsStringSync(), before);
+    },
+  );
+
+  test('write_lock rejects library entries the lock reader cannot load', () {
+    final root = Directory.systemTemp.createTempSync('dnix-lock-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final sums = File('${root.path}/SHA256SUMS');
+    for (final line in [
+      'truncated  ./x86_64-unknown-linux-gnu/libx.so',
+      '$hash1  ./unknown/libx.so',
+    ]) {
+      sums.writeAsStringSync('$line\n');
+      expect(writeLock([root.path, sums.path]), 1);
+      expect(DnixLock.load(root.uri), isNull);
+    }
+  });
+
+  test(
     'an old-format or damaged lock is reported, and replaced on write',
     () async {
       final root = await Directory.systemTemp.createTemp('dnix-lock-');

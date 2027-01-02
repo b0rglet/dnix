@@ -59,20 +59,7 @@ class DnixLock {
     final files = <String, String>{};
     for (final MapEntry(:key, :value)
         in (json['files'] as Map<String, Object?>).entries) {
-      final parts = key.split('/');
-      if (parts.length != 2 ||
-          !supportedTargets.contains(parts[0]) ||
-          parts[1].isEmpty) {
-        throw DnixException(
-          '${file.path}: "$key" is not <target triple>/<library file>.',
-        );
-      }
-      if (value is! String || !RegExp(r'^[0-9a-f]{64}$').hasMatch(value)) {
-        throw DnixException(
-          '${file.path}: the hash of $key is not a SHA-256 hex digest.',
-        );
-      }
-      files[key] = value;
+      files[key] = _checkedHash(file.path, key, value);
     }
     final release = json['release'] as String;
     if (release != releaseFor(files)) {
@@ -211,6 +198,23 @@ class DnixLock {
 
 const _dynamicLibrarySuffixes = ['.so', '.dylib', '.dll'];
 
+String _checkedHash(String source, String key, Object? value) {
+  final parts = key.split('/');
+  if (parts.length != 2 ||
+      !supportedTargets.contains(parts[0]) ||
+      parts[1].isEmpty) {
+    throw DnixException(
+      '$source: "$key" is not <target triple>/<library file>.',
+    );
+  }
+  if (value is! String || !RegExp(r'^[0-9a-f]{64}$').hasMatch(value)) {
+    throw DnixException(
+      '$source: the hash of $key is not a SHA-256 hex digest.',
+    );
+  }
+  return value;
+}
+
 /// The dynamic libraries listed in `sha256sum` output, keyed by path without
 /// a leading `./` or the binary-mode `*` marker, so
 /// `./x86_64-unknown-linux-gnu/libhrf_api.so` becomes
@@ -220,11 +224,15 @@ Map<String, String> dynamicLibraryHashes(Iterable<String> sha256sumLines) {
   for (final line in sha256sumLines) {
     final parts = line.trim().split(RegExp(r'\s+'));
     if (parts.length != 2) continue;
-    final digest = parts[0];
     var name = parts[1];
     if (name.startsWith('*')) name = name.substring(1);
     if (name.startsWith('./')) name = name.substring(2);
-    if (_dynamicLibrarySuffixes.any(name.endsWith)) files[name] = digest;
+    if (!_dynamicLibrarySuffixes.any(name.endsWith)) continue;
+    final digest = _checkedHash('SHA256SUMS', name, parts[0]);
+    final previous = files.putIfAbsent(name, () => digest);
+    if (previous != digest) {
+      throw DnixException('Conflicting hashes for $name: $previous vs $digest');
+    }
   }
   return files;
 }
